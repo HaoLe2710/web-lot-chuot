@@ -77,10 +77,10 @@ The repository default branch is `main`. The local unborn `master` branch was re
 
 ## 9. GitHub Actions CI
 
-**PASS.** Workflow `CI` at `.github/workflows/ci.yml` completed successfully for the initial push commit.
+**PASS.** Workflow `CI` at `.github/workflows/ci.yml` completed successfully for both the initial push and the follow-up report commit.
 
-- Run: [43843629639](https://github.com/HaoLe2710/web-lot-chuot/actions/runs/43843629639)
-- Conclusion: `success`
+- Initial commit `359e4bc`: [run 43843629639](https://github.com/HaoLe2710/web-lot-chuot/actions/runs/43843629639) — `success`.
+- Follow-up report commit `6ebae2a`: [run 43844150463](https://github.com/HaoLe2710/web-lot-chuot/actions/runs/43844150463) — `success`.
 - Trigger: push to `main`; pull requests also run the workflow.
 - Token permissions: `contents: read` only.
 - Actions: `actions/checkout@v6`, `actions/setup-node@v7`, and `pnpm/action-setup@v6`.
