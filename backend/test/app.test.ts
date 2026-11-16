@@ -35,6 +35,17 @@ describe('foundation API', () => {
     expect(config.databaseSslCaBase64).toBe('dGVzdA==');
   });
 
+  it('loads an optional TLS-required queue database URL for the standalone worker', () => {
+    const config = loadConfig({
+      NODE_ENV: 'test',
+      QUEUE_DATABASE_URL: 'postgres://queue-role@db.example.com/queue?sslmode=require',
+    });
+
+    expect(config.queueDatabaseUrl).toBe(
+      'postgres://queue-role@db.example.com/queue?sslmode=require',
+    );
+  });
+
   it('serves liveness while PostgreSQL is not configured', async () => {
     const app = await createTestApp();
     const response = await app.inject({ method: 'GET', url: '/api/v1/health' });

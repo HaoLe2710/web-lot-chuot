@@ -13,6 +13,7 @@ export interface QueueJob<TPayload extends Record<string, unknown>> {
 
 export interface QueuePort {
   start(): Promise<void>;
+  ensureQueue(name: string): Promise<void>;
   publish<TPayload extends Record<string, unknown>>(
     message: QueueMessage<TPayload>,
   ): Promise<string | null>;

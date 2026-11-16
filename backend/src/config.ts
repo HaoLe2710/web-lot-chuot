@@ -15,6 +15,7 @@ export interface AppConfig {
   adminOrigin: string;
   allowedOrigins: string[];
   databaseUrl?: string;
+  queueDatabaseUrl?: string;
   databaseSslCaPath?: string;
   databaseSslCaBase64?: string;
   pgPoolMax: number;
@@ -65,7 +66,7 @@ function readOrigin(value: string | undefined, fallback: string, name: string): 
   return parsed.origin;
 }
 
-function readDatabaseUrl(value: string | undefined): string | undefined {
+function readDatabaseUrl(value: string | undefined, name: string): string | undefined {
   const databaseUrl = value?.trim();
   if (!databaseUrl) return undefined;
 
@@ -73,7 +74,7 @@ function readDatabaseUrl(value: string | undefined): string | undefined {
   try {
     parsed = new URL(databaseUrl);
   } catch {
-    throw new Error('DATABASE_URL must be a valid PostgreSQL connection URI.');
+    throw new Error(name + ' must be a valid PostgreSQL connection URI.');
   }
 
   if (
@@ -81,7 +82,7 @@ function readDatabaseUrl(value: string | undefined): string | undefined {
     parsed.hostname === '' ||
     parsed.pathname.length < 2
   ) {
-    throw new Error('DATABASE_URL must point to a PostgreSQL database.');
+    throw new Error(name + ' must point to a PostgreSQL database.');
   }
 
   const sslMode = parsed.searchParams.get('sslmode')?.toLowerCase();
@@ -94,7 +95,7 @@ function readDatabaseUrl(value: string | undefined): string | undefined {
     sslFlag === '1';
   if (!hasExplicitTls) {
     throw new Error(
-      'DATABASE_URL must explicitly require TLS with sslmode=require, verify-ca, verify-full, or ssl=true.',
+      name + ' must explicitly require TLS with sslmode=require, verify-ca, verify-full, or ssl=true.',
     );
   }
 
@@ -133,7 +134,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     throw new Error('LOG_LEVEL must be a supported Pino level.');
   }
 
-  const databaseUrl = readDatabaseUrl(env.DATABASE_URL);
+  const databaseUrl = readDatabaseUrl(env.DATABASE_URL, 'DATABASE_URL');
+  const queueDatabaseUrl = readDatabaseUrl(env.QUEUE_DATABASE_URL, 'QUEUE_DATABASE_URL');
   const databaseSslCaPath = env.DATABASE_SSL_CA_PATH?.trim();
   const databaseSslCaBase64 = env.DATABASE_SSL_CA_BASE64?.trim();
   const cloudinary = readCloudinary(env);
@@ -148,6 +150,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     allowedOrigins: [...new Set([customerOrigin, adminOrigin])],
     pgPoolMax: readPoolMax(env.PG_POOL_MAX),
     ...(databaseUrl ? { databaseUrl } : {}),
+    ...(queueDatabaseUrl ? { queueDatabaseUrl } : {}),
     ...(databaseSslCaPath ? { databaseSslCaPath } : {}),
     ...(databaseSslCaBase64 ? { databaseSslCaBase64 } : {}),
     ...(cloudinary ? { cloudinary } : {}),

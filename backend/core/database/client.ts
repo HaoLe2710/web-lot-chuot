@@ -8,6 +8,7 @@ export interface DatabaseInspection {
   serverVersion: string;
   tlsEncrypted: boolean;
   pgBossSchemaExists: boolean;
+  pgBossSchemaUsage: boolean;
   pgBossCanInitialize: boolean;
   databaseRoleIsSuperuser: boolean;
   databaseRoleCanCreateDatabase: boolean;
@@ -70,6 +71,8 @@ export function createDatabaseClient(config: AppConfig): DatabaseClient {
         "COALESCE((SELECT has_schema_privilege(current_user, oid, 'USAGE') " +
         "AND has_schema_privilege(current_user, oid, 'CREATE') FROM pg_namespace " +
         "WHERE nspname = 'pgboss'), false) AS pgboss_schema_writable, " +
+        "COALESCE((SELECT has_schema_privilege(current_user, oid, 'USAGE') " +
+        "FROM pg_namespace WHERE nspname = 'pgboss'), false) AS pgboss_schema_usage, " +
         'COALESCE((SELECT rolsuper FROM pg_roles WHERE rolname = current_user), false) ' +
         'AS role_is_superuser, ' +
         'COALESCE((SELECT rolcreatedb FROM pg_roles WHERE rolname = current_user), false) ' +
@@ -82,6 +85,7 @@ export function createDatabaseClient(config: AppConfig): DatabaseClient {
         can_create_schema: boolean;
         pgboss_schema_exists: boolean;
         pgboss_schema_writable: boolean;
+        pgboss_schema_usage: boolean;
         role_is_superuser: boolean;
         role_can_create_database: boolean;
         role_can_create_role: boolean;
@@ -93,6 +97,7 @@ export function createDatabaseClient(config: AppConfig): DatabaseClient {
         serverVersion: row.server_version,
         tlsEncrypted: row.tls_encrypted,
         pgBossSchemaExists: row.pgboss_schema_exists,
+        pgBossSchemaUsage: row.pgboss_schema_usage,
         pgBossCanInitialize: row.pgboss_schema_exists
           ? row.pgboss_schema_writable
           : row.can_create_schema,
