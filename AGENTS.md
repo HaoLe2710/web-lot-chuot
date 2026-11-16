@@ -1,0 +1,93 @@
+# AGENTS.md — POD Commerce | Repository Guardrails v2.0
+
+> **Placement:** `D:/SideProject/web-lot-chuot/AGENTS.md` (repository root).
+> **Status:** Decisions labeled **CONFIRMED** below are approved. Items labeled **TBD** must not be silently invented.
+> **Scope:** Coordinates the Vietnam custom storefront, Admin UI, Product Customizer, Backend and planned international Shopify channel.
+> **Read order:** This file → `frontend/AGENTS.md` for Frontend work or `backend/AGENTS.md` for Backend work → actual source code, manifests and contracts. For cross-stack tasks, read all three.
+
+## 1. Product direction — CONFIRMED
+
+- Build a print-on-demand e-commerce system selling ready-made and customer-customizable products; initial categories: aluminum prints, printed bags, mousepads/desk mats and phone cases.
+- Customers can upload an image, position/crop/zoom it within the *configured* print area, preview and purchase. Browser preview is **not** the authoritative production print file.
+- Catalog must accommodate future Product Types, options, variants/SKUs and versioned print templates without hardcoding the initial four categories.
+- Support product discovery, SEO-friendly public pages, cart, orders, fulfillment status, customer accounts and Admin workflows.
+- **Guest checkout is required**: registration/sign-in must not block placing an order. Email/password and Google OAuth/OIDC login are available to customers; other providers may be added when needed.
+- Channels: custom Vietnam storefront + planned Shopify international storefront. The specifics of shared inventory, price, order and product synchronization remain **TBD**.
+
+## 2. Frontend baseline — CONFIRMED
+
+**Source of detailed FE rules:** `frontend/AGENTS.md`. Do not duplicate its entire design system here.
+
+- Framework: **Next.js App Router + React + TypeScript Strict**; package manager **pnpm**.
+- Styling: **Tailwind CSS v4 + CSS variables**; components **shadcn/ui + Radix UI**; icons **Lucide**.
+- Forms: **React Hook Form + Zod**. Data fetching: Next.js server fetching; **TanStack Query when necessary**. Local/editor state: React state + **Zustand when necessary**.
+- API: **openapi-fetch + openapi-typescript** once the genuine approved OpenAPI contract exists; no fabricated endpoints or duplicated hand-maintained DTOs.
+- Admin tables: **TanStack Table**. Customizer: **React Konva + Konva**. Upload: **Uppy**. CMS editor: **Tiptap**. Charts: **Recharts**, where applicable.
+- Testing: **Vitest + Testing Library + Playwright + axe**.
+- International Shopify theme: **Liquid + Online Store 2.0 theme**, App Extension only when required; do not assume React code can be copied into Liquid.
+- **Confirmed visual palette: Vibrant Creative Studio — Bright & Bold**: White `#FFFFFF`, Ice White `#F5F8FF`, Deep Ink `#1B2130`, Vivid Cobalt `#2359DE`, Vibrant Coral `#FF6A4A`, Sunny Yellow `#FFE681`. Brand name/logo **TBD**. Avoid older Ink/Bone/Lime or dark/gaming palettes.
+- Keep storefront product-first, mobile-friendly, accessible, fast and SEO-aware; keep Customizer neutral enough to judge artwork; keep Admin task-focused.
+
+Use a confirmed library **only where its feature requires it**. Do not install all libraries indiscriminately or substitute unapproved alternatives.
+
+## 3. Backend baseline — CONFIRMED
+
+**Source of detailed BE rules:** `backend/AGENTS.md`. Backend architecture and stack are **no longer undecided**.
+
+- **Node.js + Fastify + TypeScript Strict + pnpm**.
+- **REST `/api/v1` + TypeBox/JSON Schema + generated OpenAPI**; consistent success envelopes and RFC 9457 Problem Details for errors.
+- **Drizzle ORM + Drizzle Kit + node-postgres (`pg`)**. Development DB: **Aiven PostgreSQL**. Future production direction: self-hosted PostgreSQL on a VPS (not a current Dev deployment task).
+- **Core-Centric Modular Monolith**, **not Microservices**. Core owns entity/Drizzle schemas, repository contracts/implementations, CRUD primitives, transaction boundaries, shared infrastructure adapters and contracts. Domain-specific use cases remain in their business modules.
+- **Explicit constructor/factory DI + Composition Root**; no DI container without demonstrated need.
+- Entity identifiers: **centrally generated NanoID, 18 Base58 random characters with controlled prefix** (e.g. `prd_`, `ord_`, `usr_`, `med_`, `dsn_`); generally the PK for business entities. SKU, order number, slug and authentication token are separate identifiers.
+- **pg-boss** persistent jobs: bounded retries/backoff, idempotency, failed-job recovery, appropriately concurrent workers. Never assume exactly-once side effects.
+- Authentication: short-lived **JWT access token + rotating opaque refresh token**; email/password and customer Google OAuth/OIDC; authorization via permission-based RBAC plus record ownership. **Guest checkout required.** Do not build traditional server-side session management or Redis by default.
+- Media now: **Cloudinary** for product media and customer-uploaded custom images. Future: **self-built NAS**, protected behind Core storage contracts; distinct public product images and private customer originals.
+- Logs/tests: **Pino**, **Vitest**, **Fastify `inject()`**, **real PostgreSQL integration tests** for repositories, transactions and queues.
+
+### Existing Backend folders — preserve boundaries
+
+```text
+backend/
+├── blog/
+├── caching/
+├── core/
+├── ecommerce/
+├── event-manager/
+├── facility/
+├── log-tracking/
+└── media-storage/
+```
+
+Treat these as known directory **names**, not proof that any implementation or feature is complete. In particular, `facility`'s responsibility must be inspected, not guessed. Do not rename/migrate directories or introduce extra top-level modules without a task-specific need and repository inspection.
+
+## 4. Global ownership and integration rules
+
+1. **One source of truth per concern:** FE design rules in `frontend/AGENTS.md`; BE technical/architectural rules in `backend/AGENTS.md`; cross-stack decisions and product direction here. Current explicitly approved decisions supersede obsolete provisional text in earlier prototypes or legacy files.
+2. **Core boundary:** Backend business modules call Core public ports/repositories and their own domain services, never directly import Drizzle, `pg`, Cloudinary SDK or pg-boss. Core must not import business modules. Generic CRUD must never bypass domain state transitions or authorization.
+3. **API contract:** Backend TypeBox route schemas generate OpenAPI; Frontend generates typed clients only from real published/verified contracts. Changes to API require synchronized schema, docs and relevant tests.
+4. **Money/orders/inventory:** Use exact monetary arithmetic; protect transaction boundaries, concurrency, idempotency and ownership. Do not invent payment success, stock guarantees or production status.
+5. **Customization/media:** Preserve private originals and versioned design/print-template references. Validate uploads; distinguish browser preview from production renderer. Do not claim verified DPI/bleed/color fidelity without real print specifications.
+6. **Shopify boundary:** Use Shopify-native commerce where appropriate for the international channel. Ownership/sync, webhooks, currencies and fulfillment integration need approved contracts, not assumptions.
+7. **Simplicity:** Prefer the smallest correct implementation, reuse existing code, avoid premature Microservices, distributed infrastructure, duplicate abstractions, speculative documents and dependencies.
+
+## 5. Explicitly open decisions — TBD
+
+- Final brand name/logo and any design values not yet approved in FE rules.
+- Detailed Product/Variant/Option/Print Template schema; pricing/promotion; inventory reservation policy and state machine; order/payment/refund/fulfillment workflows.
+- Payment and shipping providers, Shopify integration/synchronization/data ownership.
+- Physical print dimensions, bleed, safe areas, DPI thresholds, ICC/profile and production file specifications.
+- Additional caching provider, NAS details, monitoring/hosting/backup strategy and production deployment process.
+- Actual repository implementation details not yet verified by source inspection.
+
+Do not interpret a **TBD** business decision as permission to choose silently. Implement approved independent work while reporting the missing decision clearly.
+
+## 6. Agent execution and evidence standard
+
+1. Inspect actual repository source, `package.json`, `pnpm-lock.yaml`, configs and related tests before coding; **do not claim a scaffold or module exists because an AGENTS document sketches it**.
+2. Define scope, responsible module and input/output contract; keep changes targeted. No unrelated refactors or bulk formatting.
+3. For backend: test relevant TypeBox/OpenAPI routes, repository migrations, transaction behavior, queue idempotency, auth/ownership and media access. For frontend: test responsive, accessibility, UX states, type safety and user flows.
+4. Do not expose keys, passwords, access/refresh tokens, customer originals or sensitive data in code, logs, screenshots or public assets.
+5. State clearly what changed, what tests actually ran and passed/failed, and what remains risky or TBD. Never claim production readiness from mocks alone.
+
+**Precedence:** An explicit user decision is authoritative. For the same scope, this root file controls cross-project decisions while `frontend/AGENTS.md` and `backend/AGENTS.md` provide the detailed implementation standards. If older files still say **Backend TBD** or use the retired palette, treat that text as stale and follow the confirmed decisions here and in the current scoped AGENTS file; report any substantive contradiction instead of silently changing user decisions.

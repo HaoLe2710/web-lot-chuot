@@ -1,0 +1,32 @@
+{
+  "name": "pod-commerce-foundation",
+  "private": true,
+  "packageManager": "pnpm@11.9.0",
+  "engines": {
+    "node": ">=22.18.0",
+    "pnpm": ">=11.0.0"
+  },
+  "scripts": {
+    "dev": "pnpm --parallel --filter @pod/backend --filter @pod/customer --filter @pod/admin dev",
+    "dev:backend": "pnpm --filter @pod/backend dev",
+    "dev:customer": "pnpm --filter @pod/customer dev",
+    "dev:admin": "pnpm --filter @pod/admin dev",
+    "build": "pnpm -r --if-present build",
+    "lint": "eslint backend frontend",
+    "typecheck": "pnpm -r --if-present typecheck",
+    "test": "pnpm -r --if-present test",
+    "db:check": "pnpm --filter @pod/backend db:check",
+    "db:test": "pnpm --filter @pod/backend db:test",
+    "pgboss:check": "pnpm --filter @pod/backend pgboss:check",
+    "db:app-check": "pnpm --filter @pod/backend db:app-check",
+    "db:inspect": "pnpm --filter @pod/backend db:inspect",
+    "db:generate": "pnpm --filter @pod/backend db:generate",
+    "db:migrate": "pnpm --filter @pod/backend db:migrate"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.0",
+    "eslint": "^10.15.0",
+    "typescript-eslint": "^8.72.2",
+    "typescript": "^6.0.3"
+  }
+}

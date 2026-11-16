@@ -1,0 +1,152 @@
+export type NodeEnvironment = 'development' | 'test' | 'production';
+
+export interface CloudinaryConfig {
+  cloudName: string;
+  apiKey: string;
+  apiSecret: string;
+}
+
+export interface AppConfig {
+  nodeEnv: NodeEnvironment;
+  host: string;
+  port: number;
+  logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent';
+  customerOrigin: string;
+  adminOrigin: string;
+  allowedOrigins: string[];
+  databaseUrl?: string;
+  databaseSslCaPath?: string;
+  pgPoolMax: number;
+  cloudinary?: CloudinaryConfig;
+}
+
+function readPort(value: string | undefined): number {
+  if (value === undefined || value.trim() === '') return 4000;
+
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) {
+    throw new Error('PORT must be an integer between 1 and 65535.');
+  }
+
+  return port;
+}
+
+function readPoolMax(value: string | undefined): number {
+  if (value === undefined || value.trim() === '') return 4;
+
+  const poolMax = Number(value);
+  if (!Number.isInteger(poolMax) || poolMax < 1 || poolMax > 10) {
+    throw new Error('PG_POOL_MAX must be an integer between 1 and 10.');
+  }
+
+  return poolMax;
+}
+
+function readOrigin(value: string | undefined, fallback: string, name: string): string {
+  const origin = value?.trim() || fallback;
+  let parsed: URL;
+
+  try {
+    parsed = new URL(origin);
+  } catch {
+    throw new Error(name + ' must be a valid origin URL.');
+  }
+
+  if (
+    (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
+    parsed.origin !== origin ||
+    parsed.username !== '' ||
+    parsed.password !== ''
+  ) {
+    throw new Error(name + ' must contain only an HTTP(S) origin.');
+  }
+
+  return parsed.origin;
+}
+
+function readDatabaseUrl(value: string | undefined): string | undefined {
+  const databaseUrl = value?.trim();
+  if (!databaseUrl) return undefined;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(databaseUrl);
+  } catch {
+    throw new Error('DATABASE_URL must be a valid PostgreSQL connection URI.');
+  }
+
+  if (
+    (parsed.protocol !== 'postgres:' && parsed.protocol !== 'postgresql:') ||
+    parsed.hostname === '' ||
+    parsed.pathname.length < 2
+  ) {
+    throw new Error('DATABASE_URL must point to a PostgreSQL database.');
+  }
+
+  const sslMode = parsed.searchParams.get('sslmode')?.toLowerCase();
+  const sslFlag = parsed.searchParams.get('ssl')?.toLowerCase();
+  const hasExplicitTls =
+    sslMode === 'require' ||
+    sslMode === 'verify-ca' ||
+    sslMode === 'verify-full' ||
+    sslFlag === 'true' ||
+    sslFlag === '1';
+  if (!hasExplicitTls) {
+    throw new Error(
+      'DATABASE_URL must explicitly require TLS with sslmode=require, verify-ca, verify-full, or ssl=true.',
+    );
+  }
+
+  return databaseUrl;
+}
+
+function readCloudinary(env: NodeJS.ProcessEnv): CloudinaryConfig | undefined {
+  const cloudName = env.CLOUDINARY_CLOUD_NAME?.trim() ?? '';
+  const apiKey = env.CLOUDINARY_API_KEY?.trim() ?? '';
+  const apiSecret = env.CLOUDINARY_API_SECRET?.trim() ?? '';
+  const values = [cloudName, apiKey, apiSecret];
+
+  if (values.every((value) => value === '')) return undefined;
+  if (values.some((value) => value === '')) {
+    throw new Error('Cloudinary configuration must provide all three credentials.');
+  }
+
+  return { cloudName, apiKey, apiSecret };
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  const nodeEnv = env.NODE_ENV ?? 'development';
+  if (nodeEnv !== 'development' && nodeEnv !== 'test' && nodeEnv !== 'production') {
+    throw new Error('NODE_ENV must be development, test, or production.');
+  }
+
+  const customerOrigin = readOrigin(
+    env.CUSTOMER_ORIGIN,
+    'http://localhost:3000',
+    'CUSTOMER_ORIGIN',
+  );
+  const adminOrigin = readOrigin(env.ADMIN_ORIGIN, 'http://localhost:3001', 'ADMIN_ORIGIN');
+  const logLevel = env.LOG_LEVEL?.trim() || (nodeEnv === 'development' ? 'debug' : 'info');
+  const acceptedLogLevels = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'];
+  if (!acceptedLogLevels.includes(logLevel)) {
+    throw new Error('LOG_LEVEL must be a supported Pino level.');
+  }
+
+  const databaseUrl = readDatabaseUrl(env.DATABASE_URL);
+  const databaseSslCaPath = env.DATABASE_SSL_CA_PATH?.trim();
+  const cloudinary = readCloudinary(env);
+
+  return {
+    nodeEnv,
+    host: env.HOST?.trim() || '127.0.0.1',
+    port: readPort(env.PORT),
+    logLevel: logLevel as AppConfig['logLevel'],
+    customerOrigin,
+    adminOrigin,
+    allowedOrigins: [...new Set([customerOrigin, adminOrigin])],
+    pgPoolMax: readPoolMax(env.PG_POOL_MAX),
+    ...(databaseUrl ? { databaseUrl } : {}),
+    ...(databaseSslCaPath ? { databaseSslCaPath } : {}),
+    ...(cloudinary ? { cloudinary } : {}),
+  };
+}

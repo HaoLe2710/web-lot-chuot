@@ -1,0 +1,7 @@
+packages:
+  - backend
+  - frontend/customer
+  - frontend/admin
+  - frontend/global
+allowBuilds:
+  esbuild: true

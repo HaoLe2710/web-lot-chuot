@@ -1,0 +1,11 @@
+@import 'tailwindcss';
+@import '@pod/global/styles/tokens.css';
+
+@source '../../../global/src/**/*.{ts,tsx}';
+
+.customer-grid {
+  background-image:
+    linear-gradient(color-mix(in srgb, var(--brand-deep-ink) 7%, transparent) 1px, transparent 1px),
+    linear-gradient(90deg, color-mix(in srgb, var(--brand-deep-ink) 7%, transparent) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
