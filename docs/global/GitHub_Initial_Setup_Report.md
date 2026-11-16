@@ -92,5 +92,6 @@ The repository default branch is `main`. The local unborn `master` branch was re
 2. Cloudinary is **NOT CONFIGURED** because provider credentials are absent; configure it only when media upload is implemented.
 3. Confirm hydration and browser-console behavior in a clean browser profile. A prior native Edge run showed a mismatch alongside extension-injected DOM attributes; the isolated browser confirmed rendering/API connectivity but did not expose console events.
 4. Choose the production hosting/database, backup and restore process, monitoring, and deployment secrets. No hosting deployment or production database operation was performed.
+5. Local scan-temp cleanup is pending. The automatic review rejected the recursive deletion command as blocked by policy; temporary Gitleaks folders under Windows `%TEMP%` with prefixes `codex-secret-scan-*` and `codex-gitleaks-audit-*` remain outside the workspace. They include local audit copies of ignored environment/certificate files, were never staged or pushed, and should be removed manually after review.
 
 The initial GitHub push is complete. Database setup remains on Aiven Development; no business CRUD or additional tables were added by this GitHub task.
