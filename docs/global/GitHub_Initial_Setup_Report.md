@@ -3,11 +3,11 @@
 **Date:** 2026-11-16  
 **Status:** `GITHUB INITIAL SETUP — PASS`
 
-The project was audited, committed, and pushed to the existing private GitHub repository. The initial push's GitHub Actions CI run completed successfully. No database DDL, migration, or Aiven integration test was run for this task.
+The project was audited, committed, and pushed to the existing private GitHub repository. GitHub Actions CI completed successfully on the pushed project state; a later report-only update is also checked before this task is closed. No database DDL, migration, or Aiven integration test was run for this task.
 
 ## 1. Security Audit
 
-**PASS.** The initial repository had no commits or tracked files. Gitleaks found no secrets in the project files that were candidates for commit, no findings in the ignored local secret/config files scanned, and no findings in the initial commit history after push. No secret values are included in this report.
+**PASS.** The initial repository had no commits or tracked files. Gitleaks found no secrets in the project files that were candidates for commit, no findings in the ignored local secret/config files scanned, and no findings in the four-commit history after push. No secret values are included in this report.
 
 The configured Aiven role is not a superuser, but the current database check reports `CREATE DATABASE=true` and `CREATE ROLE=true`. These privileges are unnecessary for the long-running application and remain a pre-deployment least-privilege issue. No active credential or permission was changed.
 
@@ -15,7 +15,7 @@ The configured Aiven role is not a superuser, but the current database check rep
 
 The first Git inventory showed **0 tracked, 78 untracked, and 34,559 ignored files**, with no local commit history. After adding the CI workflow and ignore-policy update, Gitleaks scanned 79 non-ignored project files plus 7 ignored local files that can hold secrets/configuration (environment files, certificate files, and logs). The scan therefore covered **86 files**. The generated dependency/build trees were classified as ignored and excluded from the Gitleaks input.
 
-The 79 reviewed project files were committed. The repository tree on GitHub contains those 79 files and no sensitive file paths. The final report is added in a follow-up commit.
+The 79 reviewed project files were committed. The final report was added in a documentation-only follow-up; the GitHub tree then contained 80 files and no sensitive file paths.
 
 ## 3. `.gitignore` Rules
 
@@ -73,14 +73,15 @@ The requested local regression suite ran after adding the CI workflow and `.giti
 
 ## 8. Branch Pushed
 
-The repository default branch is `main`. The local unborn `master` branch was renamed to `main`; the initial commit was pushed without force to `origin/main`. GitHub's remote `main` SHA matches the initial commit above.
+The repository default branch is `main`. The local unborn `master` branch was renamed to `main`; the initial commit was pushed without force to `origin/main`. Follow-up commits only update this setup report; no history was rewritten or force-pushed.
 
 ## 9. GitHub Actions CI
 
-**PASS.** Workflow `CI` at `.github/workflows/ci.yml` completed successfully for both the initial push and the follow-up report commit.
+**PASS.** Workflow `CI` at `.github/workflows/ci.yml` completed successfully for the initial push and subsequent report commits. The most recent verified run before this final report correction was for commit `b6f15c397ec5277978baf0fd901a2254b0221d44`.
 
 - Initial commit `359e4bc`: [run 43843629639](https://github.com/HaoLe2710/web-lot-chuot/actions/runs/43843629639) — `success`.
 - Follow-up report commit `6ebae2a`: [run 43844150463](https://github.com/HaoLe2710/web-lot-chuot/actions/runs/43844150463) — `success`.
+- Latest pre-correction report commit `b6f15c3`: [run 43845113591](https://github.com/HaoLe2710/web-lot-chuot/actions/runs/43845113591) — `success`.
 - Trigger: push to `main`; pull requests also run the workflow.
 - Token permissions: `contents: read` only.
 - Actions: `actions/checkout@v6`, `actions/setup-node@v7`, and `pnpm/action-setup@v6`.
