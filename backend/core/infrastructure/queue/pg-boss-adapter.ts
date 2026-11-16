@@ -30,10 +30,14 @@ function stableJobId(name: string, idempotencyKey: string): string {
 }
 
 export function createPgBossQueue(
-  config: Pick<AppConfig, 'databaseUrl' | 'databaseSslCaPath'>,
+  config: Pick<AppConfig, 'databaseUrl' | 'databaseSslCaPath' | 'databaseSslCaBase64'>,
 ): QueuePort {
   if (!config.databaseUrl) throw new Error('DATABASE_URL is required for pg-boss.');
-  const tls = createDatabaseTlsSettings(config.databaseUrl, config.databaseSslCaPath);
+  const tls = createDatabaseTlsSettings(
+    config.databaseUrl,
+    config.databaseSslCaPath,
+    config.databaseSslCaBase64,
+  );
   const boss = new PgBoss({
     connectionString: tls.connectionString,
     ssl: tls.ssl,

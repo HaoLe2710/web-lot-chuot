@@ -56,7 +56,7 @@ export interface DatabaseTlsSettings {
     password: string;
     database: string;
   };
-  caPath: string;
+  caPath?: string;
   ssl: ConnectionOptions;
 }
 
@@ -92,7 +92,80 @@ export function normalizeDatabaseUrlForTls(databaseUrl: string): string {
   return uri.toString();
 }
 
-function readCaCertificate(pathValue?: string): { path: string; contents: string } {
+function validateCaCertificate(contents: string, source: string): string {
+  if (!contents.trim()) {
+    throw new DatabaseTlsConfigurationError(`Aiven CA certificate is empty: ${source}.`);
+  }
+
+  const blocks = [
+    ...contents.matchAll(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g),
+  ];
+  if (blocks.length === 0) {
+    throw new DatabaseTlsConfigurationError(
+      `Aiven CA certificate contains no PEM certificate: ${source}.`,
+    );
+  }
+
+  try {
+    if (!blocks.some((block) => new X509Certificate(block[0]).ca)) {
+      throw new Error('No CA certificate found.');
+    }
+  } catch {
+    throw new DatabaseTlsConfigurationError(
+      `Aiven CA certificate is not a valid CA bundle: ${source}.`,
+    );
+  }
+
+  return contents;
+}
+
+function decodeCaCertificateBase64(value: string): string {
+  const compact = value.trim().replace(/\s+/g, '');
+  if (!compact || !/^[A-Za-z0-9+/]*={0,2}$/.test(compact)) {
+    throw new DatabaseTlsConfigurationError(
+      'DATABASE_SSL_CA_BASE64 must be valid Base64-encoded PEM certificate data.',
+    );
+  }
+
+  const unpadded = compact.replace(/=+$/, '');
+  const suppliedPadding = compact.length - unpadded.length;
+  const requiredPadding = (4 - (unpadded.length % 4)) % 4;
+  if (
+    unpadded.length % 4 === 1 ||
+    (suppliedPadding > 0 &&
+      (compact.length % 4 !== 0 || suppliedPadding !== requiredPadding))
+  ) {
+    throw new DatabaseTlsConfigurationError(
+      'DATABASE_SSL_CA_BASE64 must be valid Base64-encoded PEM certificate data.',
+    );
+  }
+
+  const normalized = unpadded + '='.repeat((4 - (unpadded.length % 4)) % 4);
+  const decoded = Buffer.from(normalized, 'base64');
+  if (
+    decoded.length === 0 ||
+    decoded.toString('base64').replace(/=+$/, '') !== unpadded
+  ) {
+    throw new DatabaseTlsConfigurationError(
+      'DATABASE_SSL_CA_BASE64 must be valid Base64-encoded PEM certificate data.',
+    );
+  }
+
+  return decoded.toString('utf8');
+}
+
+function readCaCertificate(
+  pathValue?: string,
+  base64Value?: string,
+): { path?: string; contents: string } {
+  const encodedCertificate = base64Value?.trim();
+  if (encodedCertificate) {
+    const contents = decodeCaCertificateBase64(encodedCertificate);
+    return {
+      contents: validateCaCertificate(contents, 'DATABASE_SSL_CA_BASE64'),
+    };
+  }
+
   const caPath = resolveDatabaseSslCaPath(pathValue);
   let contents: string;
 
@@ -110,30 +183,16 @@ function readCaCertificate(pathValue?: string): { path: string; contents: string
     throw new DatabaseTlsConfigurationError(label);
   }
 
-  const blocks = [...contents.matchAll(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g)];
-  if (blocks.length === 0) {
-    throw new DatabaseTlsConfigurationError(
-      `Aiven CA certificate file contains no PEM certificate: ${displayDatabaseSslCaPath(pathValue)}.`,
-    );
-  }
-
-  try {
-    if (!blocks.some((block) => new X509Certificate(block[0]).ca)) {
-      throw new Error('No CA certificate found.');
-    }
-  } catch {
-    throw new DatabaseTlsConfigurationError(
-      `Aiven CA certificate file is not a valid CA bundle: ${displayDatabaseSslCaPath(pathValue)}.`,
-    );
-  }
-
-  return { path: caPath, contents };
+  return {
+    path: caPath,
+    contents: validateCaCertificate(contents, displayDatabaseSslCaPath(pathValue)),
+  };
 }
 
 export function buildDatabaseTlsSettings(
   databaseUrl: string,
   caContents: string,
-  caPath = resolveDatabaseSslCaPath(),
+  caPath?: string,
 ): DatabaseTlsSettings {
   const uri = new URL(databaseUrl);
   if (uri.protocol !== 'postgres:' && uri.protocol !== 'postgresql:') {
@@ -144,7 +203,7 @@ export function buildDatabaseTlsSettings(
   }
   if (!caContents.trim()) {
     throw new DatabaseTlsConfigurationError(
-      `Aiven CA certificate file is empty: ${displayDatabaseSslCaPath(caPath)}.`,
+      `Aiven CA certificate is empty: ${caPath ? displayDatabaseSslCaPath(caPath) : 'DATABASE_SSL_CA_BASE64'}.`,
     );
   }
 
@@ -157,7 +216,7 @@ export function buildDatabaseTlsSettings(
       password: decodeDatabaseUriPart(uri.password, 'password'),
       database: decodeDatabaseUriPart(uri.pathname.slice(1), 'database name'),
     },
-    caPath,
+    ...(caPath ? { caPath } : {}),
     ssl: {
       ca: caContents,
       rejectUnauthorized: true,
@@ -170,7 +229,8 @@ export function buildDatabaseTlsSettings(
 export function createDatabaseTlsSettings(
   databaseUrl: string,
   pathValue?: string,
+  base64Value?: string,
 ): DatabaseTlsSettings {
-  const ca = readCaCertificate(pathValue);
+  const ca = readCaCertificate(pathValue, base64Value);
   return buildDatabaseTlsSettings(databaseUrl, ca.contents, ca.path);
 }

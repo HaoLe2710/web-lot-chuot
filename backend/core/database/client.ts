@@ -27,7 +27,11 @@ function connectionSettings(config: AppConfig): Pick<PoolConfig, 'connectionStri
     throw new Error('DATABASE_URL is required for a PostgreSQL connection.');
   }
 
-  const tls = createDatabaseTlsSettings(config.databaseUrl, config.databaseSslCaPath);
+  const tls = createDatabaseTlsSettings(
+    config.databaseUrl,
+    config.databaseSslCaPath,
+    config.databaseSslCaBase64,
+  );
 
   return {
     connectionString: tls.connectionString,

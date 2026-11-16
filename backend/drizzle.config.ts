@@ -5,7 +5,11 @@ import { loadConfig } from './src/config.js';
 
 const config = loadConfig();
 const tls = config.databaseUrl
-  ? createDatabaseTlsSettings(config.databaseUrl, config.databaseSslCaPath)
+  ? createDatabaseTlsSettings(
+      config.databaseUrl,
+      config.databaseSslCaPath,
+      config.databaseSslCaBase64,
+    )
   : undefined;
 
 export default defineConfig({

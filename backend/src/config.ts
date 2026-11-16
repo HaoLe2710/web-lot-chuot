@@ -16,6 +16,7 @@ export interface AppConfig {
   allowedOrigins: string[];
   databaseUrl?: string;
   databaseSslCaPath?: string;
+  databaseSslCaBase64?: string;
   pgPoolMax: number;
   cloudinary?: CloudinaryConfig;
 }
@@ -134,11 +135,12 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
   const databaseUrl = readDatabaseUrl(env.DATABASE_URL);
   const databaseSslCaPath = env.DATABASE_SSL_CA_PATH?.trim();
+  const databaseSslCaBase64 = env.DATABASE_SSL_CA_BASE64?.trim();
   const cloudinary = readCloudinary(env);
 
   return {
     nodeEnv,
-    host: env.HOST?.trim() || '127.0.0.1',
+    host: nodeEnv === 'production' ? '0.0.0.0' : env.HOST?.trim() || '127.0.0.1',
     port: readPort(env.PORT),
     logLevel: logLevel as AppConfig['logLevel'],
     customerOrigin,
@@ -147,6 +149,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     pgPoolMax: readPoolMax(env.PG_POOL_MAX),
     ...(databaseUrl ? { databaseUrl } : {}),
     ...(databaseSslCaPath ? { databaseSslCaPath } : {}),
+    ...(databaseSslCaBase64 ? { databaseSslCaBase64 } : {}),
     ...(cloudinary ? { cloudinary } : {}),
   };
 }

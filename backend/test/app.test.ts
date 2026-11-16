@@ -15,6 +15,26 @@ describe('foundation API', () => {
     vi.restoreAllMocks();
   });
 
+  it('binds production deployments to all container interfaces without requiring HOST', () => {
+    const config = loadConfig({ NODE_ENV: 'production', HOST: '127.0.0.1', PORT: '8080' });
+
+    expect(config.host).toBe('0.0.0.0');
+    expect(config.port).toBe(8080);
+    expect(config.cloudinary).toBeUndefined();
+  });
+
+  it('loads both Base64 CA configuration and the local path fallback', () => {
+    const config = loadConfig({
+      NODE_ENV: 'test',
+      DATABASE_URL: 'postgres://test-user@db.example.com/test?sslmode=require',
+      DATABASE_SSL_CA_PATH: './certs/aiven-ca.pem',
+      DATABASE_SSL_CA_BASE64: '  dGVzdA==  ',
+    });
+
+    expect(config.databaseSslCaPath).toBe('./certs/aiven-ca.pem');
+    expect(config.databaseSslCaBase64).toBe('dGVzdA==');
+  });
+
   it('serves liveness while PostgreSQL is not configured', async () => {
     const app = await createTestApp();
     const response = await app.inject({ method: 'GET', url: '/api/v1/health' });
