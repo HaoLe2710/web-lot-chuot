@@ -91,4 +91,15 @@ Cloudinary references: [Node image and video upload](https://cloudinary.com/docu
 
 ## Deployment record
 
-The implementation is intended for `dev` only and does not modify the existing CI/CD policy or any Production configuration. GitHub Actions and deployment results will be recorded here after the `dev` push and run complete. A successful CI or deployment job is not evidence that a Cloudinary upload works until the Hostless credentials and real upload verification above pass.
+The implementation is intended for `dev` only and did not modify the existing CI/CD policy or any Production configuration.
+
+| Check | Result |
+|---|---|
+| GitHub Actions run | [Run 44158665707](https://github.com/HaoLe2710/web-lot-chuot/actions/runs/44158665707) for commit `f65f4b2e1b4a84c003912926cfd796cc7a7d2817` on `dev` completed with **failure**. |
+| Quality job | **PASS** — lint, typecheck, unit tests, deploy-policy/client tests, build, and target detection succeeded. |
+| Hostless Dev deployment job | **FAIL** — `deploy-backend-dev` failed in “Deploy exact commit and wait for Hostless readiness”. The Hostless deployment ID, terminal status, and failure detail could not be retrieved from the available Actions log endpoint. This confirms the workflow did not establish a readiness pass; it does not establish whether Hostless accepted the request or what runtime error occurred. |
+| Customer/Admin Netlify hooks | **SKIPPED** — both deploy jobs were gated on successful Hostless readiness for this combined backend/frontend change. No Build Hook POST or Netlify publication is claimed. |
+| Production | **NOT TRIGGERED** — this was a push to `dev`; `main` was unchanged. |
+| Cloudinary live upload | **BLOCKED / NOT VERIFIED** — no real upload was run against the deployed API. |
+
+The implementation commit is on `origin/dev` and the local branch was clean after the push. To complete cloud acceptance, inspect the Hostless deployment for this exact commit, record its deployment ID/status/error, provide the required Hostless Cloudinary variables if absent, and verify `/health/ready` plus a real Admin upload/finalization and Customer image delivery. Only then can the media flow or the Netlify branch deployments be reported as successful. A successful CI job alone does not establish deployment readiness or Cloudinary behavior.
