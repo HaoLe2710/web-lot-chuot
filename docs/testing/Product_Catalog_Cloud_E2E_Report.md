@@ -69,8 +69,9 @@ Current workspace verification:
 - `pnpm typecheck`: passed for backend, shared frontend, Customer, and Admin.
 - `pnpm test`: passed — 48 unit tests across backend (40), shared frontend (6), and Customer (2).
 - Secret-pattern scan of the added Cloud E2E scripts and report: no JWT/private-key/database-URL patterns found.
+- Existing changed-path policy tests: 18 passed; Playwright-only and docs-only changes select no Netlify or Hostless deploy target.
 - App-level Cloud preflight, Admin authentication, and catalog lifecycle: not run.
-- No production or Dev deployment was triggered by this task.
+- No direct Hostless API or Netlify Build Hook request was sent. The post-push GitHub Actions run could not be inspected because the GitHub CLI is unavailable in this workspace.
 
 ## Remaining manual inputs
 
