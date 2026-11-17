@@ -15,18 +15,23 @@
     "db:app-check": "tsx scripts/check-app-db.ts",
     "db:check": "tsx scripts/check-db.ts",
     "db:inspect": "tsx scripts/inspect-db.ts",
+    "admin:bootstrap": "tsx scripts/bootstrap-admin.ts",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:migrate": "drizzle-kit migrate",
+    "openapi:export": "tsx scripts/export-openapi.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.4.3",
+    "@fastify/rate-limit": "^11.2.2",
     "@fastify/swagger": "^9.9.4",
     "@fastify/swagger-ui": "^6.1.4",
     "@sinclair/typebox": "^0.34.52",
+    "argon2": "^0.45.2",
     "cloudinary": "^2.11.0",
     "dotenv": "^17.2.3",
     "drizzle-orm": "^0.45.4",
     "fastify": "^5.12.8",
+    "jose": "^6.2.17",
     "pg": "^8.23.1",
     "pg-boss": "^12.38.2",
     "pino": "10.4.0"

@@ -1,0 +1,39 @@
+import { mkdir, writeFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { buildApp } from '../src/app.js';
+import { loadConfig } from '../src/config.js';
+import type { CatalogRouteServices } from '../ecommerce/catalog/routes.js';
+import type { IdentityService } from '../identity/identity-service.js';
+
+const unavailable = async (): Promise<never> => {
+  throw new Error('OpenAPI schema export does not execute application services.');
+};
+
+const identity = {
+  login: unavailable,
+  refresh: unavailable,
+  logout: unavailable,
+  authenticate: unavailable,
+  requirePermission: unavailable,
+  bootstrapAdmin: unavailable,
+  seedCatalogPermissions: unavailable,
+} as unknown as IdentityService;
+const catalog = {
+  taxonomy: {},
+  products: {},
+} as unknown as CatalogRouteServices;
+
+const app = await buildApp({
+  config: loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' }),
+  identity,
+  catalog,
+});
+
+try {
+  await app.ready();
+  const output = resolve(process.cwd(), 'openapi.json');
+  await mkdir(resolve(output, '..'), { recursive: true });
+  await writeFile(output, `${JSON.stringify(app.swagger(), null, 2)}\n`, 'utf8');
+} finally {
+  await app.close();
+}

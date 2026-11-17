@@ -45,6 +45,8 @@ COPY --from=production-dependencies --chown=node:node /workspace/backend/node_mo
 COPY --from=production-dependencies --chown=node:node /workspace/backend/package.json ./backend/package.json
 COPY --from=backend-build --chown=node:node /workspace/backend/dist/src ./backend/dist/src
 COPY --from=backend-build --chown=node:node /workspace/backend/dist/core ./backend/dist/core
+COPY --from=backend-build --chown=node:node /workspace/backend/dist/ecommerce ./backend/dist/ecommerce
+COPY --from=backend-build --chown=node:node /workspace/backend/dist/identity ./backend/dist/identity
 COPY --from=backend-build --chown=node:node /workspace/backend/dist/media-storage ./backend/dist/media-storage
 
 USER node

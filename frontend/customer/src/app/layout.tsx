@@ -3,7 +3,7 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: 'Cửa hàng in theo thiết kế',
-  description: 'Nền tảng sản phẩm in và tùy chỉnh đang được khởi tạo.',
+  description: 'Khám phá các sản phẩm in theo thiết kế được xuất bản từ catalog cửa hàng.',
 };
 
 export default function RootLayout({

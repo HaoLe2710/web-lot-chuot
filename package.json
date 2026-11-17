@@ -15,18 +15,22 @@
     "lint": "eslint backend frontend",
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm -r --if-present test",
+    "test:e2e": "playwright test --config=frontend/e2e/playwright.config.ts",
     "db:check": "pnpm --filter @pod/backend db:check",
     "db:test": "pnpm --filter @pod/backend db:test",
     "pgboss:check": "pnpm --filter @pod/backend pgboss:check",
     "db:app-check": "pnpm --filter @pod/backend db:app-check",
     "db:inspect": "pnpm --filter @pod/backend db:inspect",
     "db:generate": "pnpm --filter @pod/backend db:generate",
-    "db:migrate": "pnpm --filter @pod/backend db:migrate"
+    "db:migrate": "pnpm --filter @pod/backend db:migrate",
+    "api:types": "pnpm --filter @pod/backend openapi:export && pnpm --filter @pod/global exec openapi-typescript ../../backend/openapi.json -o src/api/schema.d.ts"
   },
   "devDependencies": {
+    "@axe-core/playwright": "^4.14.0",
     "@eslint/js": "^10.0.0",
+    "@playwright/test": "^1.65.1",
     "eslint": "^10.15.0",
-    "typescript-eslint": "^8.72.2",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.72.2"
   }
 }

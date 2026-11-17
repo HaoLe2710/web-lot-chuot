@@ -19,6 +19,7 @@ export interface AppConfig {
   databaseSslCaPath?: string;
   databaseSslCaBase64?: string;
   pgPoolMax: number;
+  authJwtSecret?: string;
   cloudinary?: CloudinaryConfig;
 }
 
@@ -136,6 +137,10 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
 
   const databaseUrl = readDatabaseUrl(env.DATABASE_URL, 'DATABASE_URL');
   const queueDatabaseUrl = readDatabaseUrl(env.QUEUE_DATABASE_URL, 'QUEUE_DATABASE_URL');
+  const authJwtSecret = env.AUTH_JWT_SECRET?.trim();
+  if (authJwtSecret && Buffer.byteLength(authJwtSecret, 'utf8') < 32) {
+    throw new Error('AUTH_JWT_SECRET must contain at least 32 bytes.');
+  }
   const databaseSslCaPath = env.DATABASE_SSL_CA_PATH?.trim();
   const databaseSslCaBase64 = env.DATABASE_SSL_CA_BASE64?.trim();
   const cloudinary = readCloudinary(env);
@@ -151,6 +156,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     pgPoolMax: readPoolMax(env.PG_POOL_MAX),
     ...(databaseUrl ? { databaseUrl } : {}),
     ...(queueDatabaseUrl ? { queueDatabaseUrl } : {}),
+    ...(authJwtSecret ? { authJwtSecret } : {}),
     ...(databaseSslCaPath ? { databaseSslCaPath } : {}),
     ...(databaseSslCaBase64 ? { databaseSslCaBase64 } : {}),
     ...(cloudinary ? { cloudinary } : {}),

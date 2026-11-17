@@ -4,4 +4,5 @@ packages:
   - frontend/admin
   - frontend/global
 allowBuilds:
+  argon2: true
   esbuild: true

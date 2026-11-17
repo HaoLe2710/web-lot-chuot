@@ -5,6 +5,8 @@
 **/coverage/
 **/.turbo/
 **/.cache/
+playwright-report/
+test-results/
 *.tsbuildinfo
 
 ## Local environment and secret files

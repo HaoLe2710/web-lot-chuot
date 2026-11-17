@@ -1,9 +1,15 @@
 import cors from '@fastify/cors';
+import rateLimit from '@fastify/rate-limit';
 import swagger from '@fastify/swagger';
 import swaggerUi from '@fastify/swagger-ui';
 import { Type, type Static } from '@sinclair/typebox';
 import Fastify, { LogController, type FastifyInstance } from 'fastify';
 import type { AppConfig } from './config.js';
+import { asDomainError, DomainError } from '../core/shared/domain-error.js';
+import type { IdentityService } from '../identity/identity-service.js';
+import { registerIdentityRoutes } from '../identity/identity-routes.js';
+import type { CatalogRouteServices } from '../ecommerce/catalog/routes.js';
+import { registerCatalogRoutes } from '../ecommerce/catalog/routes.js';
 
 const LivenessSchema = Type.Object(
   {
@@ -42,6 +48,7 @@ const ProblemSchema = Type.Object(
     detail: Type.String(),
     code: Type.String(),
     requestId: Type.String(),
+    violations: Type.Optional(Type.Array(Type.String())),
   },
   { additionalProperties: false },
 );
@@ -56,6 +63,9 @@ export interface DatabaseHealthPort {
 export interface AppDependencies {
   config: AppConfig;
   database?: DatabaseHealthPort;
+  identity?: IdentityService;
+  catalog?: CatalogRouteServices;
+  adminWritesEnabled?: boolean;
 }
 
 function problem(
@@ -78,6 +88,9 @@ function problem(
 export async function buildApp({
   config,
   database,
+  identity,
+  catalog,
+  adminWritesEnabled = true,
 }: AppDependencies): Promise<FastifyInstance> {
   const app = Fastify({
     logger: {
@@ -88,6 +101,8 @@ export async function buildApp({
         'req.headers.set-cookie',
         'req.body.password',
         'req.body.token',
+        'req.body.refreshToken',
+        'req.body.accessToken',
         'req.body.apiKey',
         'req.body.apiSecret',
       ],
@@ -101,16 +116,27 @@ export async function buildApp({
     origin: config.allowedOrigins,
     credentials: false,
   });
+  await app.register(rateLimit, { global: false });
 
   await app.register(swagger, {
     openapi: {
       info: {
         title: 'POD Commerce API',
         version: '0.1.0',
-        description: 'Foundation health and readiness endpoints.',
+        description: 'POD Commerce catalog and administrator API.',
       },
       servers: [{ url: 'http://localhost:4000' }],
-      tags: [{ name: 'Health', description: 'Process and dependency health.' }],
+      tags: [
+        { name: 'Health', description: 'Process and dependency health.' },
+        { name: 'Catalog', description: 'Public product catalog.' },
+        { name: 'Admin Catalog', description: 'Permission-protected catalog management.' },
+        { name: 'Admin Auth', description: 'Admin login and token rotation.' },
+      ],
+      components: {
+        securitySchemes: {
+          bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' },
+        },
+      },
     },
   });
 
@@ -120,37 +146,19 @@ export async function buildApp({
         ? (error as { statusCode?: unknown; validation?: unknown })
         : {};
     const candidateStatus = errorInfo.statusCode;
-    const status = errorInfo.validation
-      ? 400
-      : typeof candidateStatus === 'number' &&
-          candidateStatus >= 400 &&
-          candidateStatus < 600
-        ? candidateStatus
-        : 500;
-    const code =
-      status === 400
-        ? 'INVALID_REQUEST'
-        : status === 404
-          ? 'NOT_FOUND'
-          : status >= 500
-            ? 'INTERNAL_ERROR'
-            : 'REQUEST_FAILED';
-    const title =
-      status === 400
-        ? 'Bad Request'
-        : status === 404
-          ? 'Not Found'
-          : status >= 500
-            ? 'Internal Server Error'
-            : 'Request Failed';
-    const detail =
-      status === 400
-        ? 'The request does not match the endpoint schema.'
-        : status === 404
-          ? 'The requested resource was not found.'
-          : status >= 500
-            ? 'The server could not complete the request.'
-            : 'The request could not be completed.';
+    const mapped = error instanceof DomainError
+      ? error
+      : errorInfo.validation
+        ? new DomainError(400, 'INVALID_REQUEST', 'Bad Request', 'The request does not match the endpoint schema.')
+        : candidateStatus === 429
+          ? new DomainError(429, 'RATE_LIMITED', 'Too Many Requests', 'Too many login attempts. Try again later.')
+          : asDomainError(error);
+    const status = mapped.status;
+    const code = mapped.code;
+    const title = mapped.title;
+    const detail = mapped.message;
+    const violations = mapped.extensions.violations;
+    if (status === 429) reply.header('retry-after', '900');
 
     if (status >= 500) {
       app.log.error({ requestId: request.id, code }, 'API request failed');
@@ -161,7 +169,10 @@ export async function buildApp({
     return reply
       .code(status)
       .type('application/problem+json')
-      .send(problem(status, title, detail, code, request.id));
+      .send({
+        ...problem(status, title, detail, code, request.id),
+        ...(Array.isArray(violations) && violations.every((item) => typeof item === 'string') ? { violations } : {}),
+      });
   });
 
   app.setNotFoundHandler((request, reply) => {
@@ -204,6 +215,12 @@ export async function buildApp({
     },
     async () => ({ data: { status: 'ok' as const, service: 'pod-api' as const } }),
   );
+
+  if (identity) registerIdentityRoutes(app, identity);
+  if (catalog) {
+    if (!identity) throw new Error('Catalog routes require an IdentityService for backend authorization.');
+    registerCatalogRoutes(app, catalog, identity, adminWritesEnabled);
+  }
 
   app.get(
     '/api/v1/health/ready',
