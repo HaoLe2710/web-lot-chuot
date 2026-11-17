@@ -2,6 +2,7 @@ import type {
   categories,
   productCategories,
   productMetadata,
+  mediaAssets,
   productTypes,
   productVariants,
   products,
@@ -13,6 +14,35 @@ export type CategoryRow = typeof categories.$inferSelect;
 export type ProductRow = typeof products.$inferSelect;
 export type ProductVariantRow = typeof productVariants.$inferSelect;
 export type ProductCategoryRow = typeof productCategories.$inferSelect;
+export type MediaAssetRow = typeof mediaAssets.$inferSelect;
+
+export interface CatalogMediaEntry {
+  id: string;
+  variantId: string | null;
+  mimeType: string;
+  widthPx: number | null;
+  heightPx: number | null;
+  sortOrder: number;
+  isPrimary: boolean;
+  storageKey: string;
+  provider: string;
+  visibility: string;
+  status: string;
+  byteSize: bigint;
+  ownerUserId: string | null;
+  createdAt: Date;
+}
+
+export type NewMediaAsset = Pick<MediaAssetRow,
+  'id' | 'provider' | 'storageKey' | 'kind' | 'visibility' | 'status' | 'mimeType' | 'byteSize' | 'ownerUserId'
+>;
+
+export interface ReadyMediaMetadata {
+  mimeType: string;
+  byteSize: bigint;
+  widthPx: number;
+  heightPx: number;
+}
 
 export interface Page<T> {
   items: T[];
@@ -46,6 +76,7 @@ export interface ProductListRow {
   variantCount: number;
   minPrice: string | null;
   maxPrice: string | null;
+  primaryMedia: CatalogMediaEntry | null;
 }
 
 export interface CatalogStore {
@@ -86,8 +117,23 @@ export interface CatalogStore {
     productType: ProductTypeRow;
     categories: Array<CategoryRow & { isPrimary: boolean }>;
     variants: ProductVariantRow[];
-    media: Array<{ id: string; mimeType: string; widthPx: number | null; heightPx: number | null; sortOrder: number; isPrimary: boolean }>;
+    media: CatalogMediaEntry[];
+    variantMedia: CatalogMediaEntry[];
   } | null>;
+  lockProductMedia(id: string): Promise<ProductRow | null>;
+  countProductMedia(id: string, namespace: string): Promise<number>;
+  listPendingProductMedia(id: string, namespace: string): Promise<CatalogMediaEntry[]>;
+  getMediaAsset(id: string): Promise<MediaAssetRow | null>;
+  createMediaAsset(input: NewMediaAsset): Promise<MediaAssetRow>;
+  getProductMedia(productId: string, variantId?: string | null): Promise<CatalogMediaEntry[]>;
+  listProductMedia(productId: string): Promise<CatalogMediaEntry[]>;
+  reserveProductMedia(productId: string, variantId: string | null, mediaId: string): Promise<void>;
+  removeProductMedia(productId: string, mediaId: string): Promise<void>;
+  updateMediaAssetReady(id: string, metadata: ReadyMediaMetadata): Promise<MediaAssetRow | null>;
+  updateMediaAssetStatus(id: string, status: MediaAssetRow['status']): Promise<void>;
+  ensureProductMediaPrimary(productId: string, variantId: string | null, mediaId: string): Promise<void>;
+  replaceProductMediaGallery(productId: string, variantId: string | null, mediaIds: string[]): Promise<void>;
+  listMediaAssetsForProduct(productId: string, mediaIds: string[]): Promise<MediaAssetRow[]>;
   createProduct(input: Pick<ProductRow, 'productTypeId' | 'name' | 'slug' | 'description' | 'metadata' | 'optionConfig' | 'baseArtworkMediaId' | 'status'>): Promise<ProductRow>;
   updateProduct(id: string, input: Partial<Pick<ProductRow, 'productTypeId' | 'name' | 'slug' | 'description' | 'metadata' | 'optionConfig' | 'baseArtworkMediaId'>>): Promise<ProductRow | null>;
   setProductStatus(id: string, status: ProductRow['status']): Promise<ProductRow | null>;

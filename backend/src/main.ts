@@ -6,6 +6,8 @@ import type { IdentityStore } from '../core/repositories/identity-store.js';
 import type { AppDependencies } from './app.js';
 import type { StartupDiagnostic, StartupStage } from './startup-diagnostics.js';
 import { createStartupDiagnostic } from './startup-diagnostics.js';
+import type { StoragePort } from '../core/contracts/storage.js';
+import type { ProductMediaService } from '../ecommerce/catalog/product-media-service.js';
 
 export interface ApiStartupOptions {
   env?: NodeJS.ProcessEnv;
@@ -79,6 +81,7 @@ export async function runApiStartup(
   let stage: StartupStage = 'configuration';
   let database: DatabaseClient | undefined;
   let app: FastifyInstance | undefined;
+  let storage: StoragePort | undefined;
 
   try {
     await import('dotenv/config');
@@ -91,6 +94,12 @@ export async function runApiStartup(
         'AUTH_JWT_SECRET_REQUIRED',
         'AUTH_JWT_SECRET is required when the catalog database is configured.',
       );
+    }
+
+    if (config.cloudinary) {
+      stage = 'media_storage';
+      const { createCloudinaryStorage } = await import('../core/infrastructure/storage/cloudinary-storage.js');
+      storage = createCloudinaryStorage(config.cloudinary);
     }
 
     stage = 'database_configuration';
@@ -125,6 +134,7 @@ export async function runApiStartup(
     }
 
     let catalog: AppDependencies['catalog'];
+    let productMedia: ProductMediaService | undefined;
     let identityStore: IdentityStore | undefined;
     if (database) {
       stage = 'database_services';
@@ -141,9 +151,17 @@ export async function runApiStartup(
       ]);
       const catalogStore = createDrizzleCatalogStore(database.db);
       identityStore = createDrizzleIdentityStore(database.db);
+      const { ProductMediaService } = await import('../ecommerce/catalog/product-media-service.js');
+      productMedia = new ProductMediaService(
+        catalogStore,
+        storage,
+        config.productMediaMaxPerProduct,
+        undefined,
+        config.productMediaNamespace,
+      );
       catalog = {
         taxonomy: new TaxonomyService(catalogStore),
-        products: new ProductCatalogService(catalogStore),
+        products: new ProductCatalogService(catalogStore, storage),
       };
     }
 
@@ -161,6 +179,7 @@ export async function runApiStartup(
       ...(database ? { database } : {}),
       ...(identity ? { identity } : {}),
       ...(catalog ? { catalog } : {}),
+      ...(productMedia ? { productMedia } : {}),
       adminWritesEnabled,
     };
     app = await buildApp(appDependencies);

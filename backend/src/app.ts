@@ -10,6 +10,8 @@ import type { IdentityService } from '../identity/identity-service.js';
 import { registerIdentityRoutes } from '../identity/identity-routes.js';
 import type { CatalogRouteServices } from '../ecommerce/catalog/routes.js';
 import { registerCatalogRoutes } from '../ecommerce/catalog/routes.js';
+import type { ProductMediaService } from '../ecommerce/catalog/product-media-service.js';
+import { registerProductMediaRoutes } from '../ecommerce/catalog/product-media-routes.js';
 
 const LivenessSchema = Type.Object(
   {
@@ -65,6 +67,7 @@ export interface AppDependencies {
   database?: DatabaseHealthPort;
   identity?: IdentityService;
   catalog?: CatalogRouteServices;
+  productMedia?: ProductMediaService;
   adminWritesEnabled?: boolean;
 }
 
@@ -90,6 +93,7 @@ export async function buildApp({
   database,
   identity,
   catalog,
+  productMedia,
   adminWritesEnabled = true,
 }: AppDependencies): Promise<FastifyInstance> {
   const app = Fastify({
@@ -130,6 +134,7 @@ export async function buildApp({
         { name: 'Health', description: 'Process and dependency health.' },
         { name: 'Catalog', description: 'Public product catalog.' },
         { name: 'Admin Catalog', description: 'Permission-protected catalog management.' },
+        { name: 'Product Media', description: 'Signed product image uploads and gallery management.' },
         { name: 'Admin Auth', description: 'Admin login and token rotation.' },
       ],
       components: {
@@ -220,6 +225,10 @@ export async function buildApp({
   if (catalog) {
     if (!identity) throw new Error('Catalog routes require an IdentityService for backend authorization.');
     registerCatalogRoutes(app, catalog, identity, adminWritesEnabled);
+  }
+  if (productMedia) {
+    if (!identity) throw new Error('Product media routes require an IdentityService for backend authorization.');
+    registerProductMediaRoutes(app, productMedia, identity, adminWritesEnabled);
   }
 
   app.get(

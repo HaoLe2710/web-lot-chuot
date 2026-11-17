@@ -19,6 +19,8 @@ export interface AppConfig {
   databaseSslCaPath?: string;
   databaseSslCaBase64?: string;
   pgPoolMax: number;
+  productMediaMaxPerProduct: number;
+  productMediaNamespace: string;
   authJwtSecret?: string;
   cloudinary?: CloudinaryConfig;
 }
@@ -36,7 +38,11 @@ export type AppConfigurationErrorCode =
   | 'QUEUE_DATABASE_TLS_REQUIRED'
   | 'AUTH_JWT_SECRET_TOO_SHORT'
   | 'AUTH_JWT_SECRET_REQUIRED'
-  | 'CLOUDINARY_CONFIG_INCOMPLETE';
+  | 'CLOUDINARY_CONFIG_INCOMPLETE'
+  | 'CLOUDINARY_CLOUD_NAME_INVALID'
+  | 'PRODUCT_MEDIA_MAX_PER_PRODUCT_INVALID'
+  | 'PRODUCT_MEDIA_NAMESPACE_INVALID'
+  | 'PRODUCT_MEDIA_NAMESPACE_REQUIRED';
 
 export class AppConfigurationError extends Error {
   constructor(
@@ -71,6 +77,36 @@ function readPoolMax(value: string | undefined): number {
   }
 
   return poolMax;
+}
+
+function readProductMediaLimit(value: string | undefined): number {
+  if (value === undefined || value.trim() === '') return 20;
+  const limit = Number(value);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
+    throw new AppConfigurationError(
+      'PRODUCT_MEDIA_MAX_PER_PRODUCT_INVALID',
+      'PRODUCT_MEDIA_MAX_PER_PRODUCT must be an integer between 1 and 100.',
+    );
+  }
+  return limit;
+}
+
+function readProductMediaNamespace(value: string | undefined, cloudinaryConfigured: boolean): string {
+  const configured = value?.trim();
+  if (!configured && cloudinaryConfigured) {
+    throw new AppConfigurationError(
+      'PRODUCT_MEDIA_NAMESPACE_REQUIRED',
+      'Set PRODUCT_MEDIA_NAMESPACE when Cloudinary is configured to isolate environment assets.',
+    );
+  }
+  const namespace = configured?.toLowerCase() || 'dev';
+  if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(namespace)) {
+    throw new AppConfigurationError(
+      'PRODUCT_MEDIA_NAMESPACE_INVALID',
+      'PRODUCT_MEDIA_NAMESPACE must be a short path-safe environment identifier.',
+    );
+  }
+  return namespace;
 }
 
 function readOrigin(
@@ -157,6 +193,9 @@ function readCloudinary(env: NodeJS.ProcessEnv): CloudinaryConfig | undefined {
       'Cloudinary configuration must provide all three credentials.',
     );
   }
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$/.test(cloudName)) {
+    throw new AppConfigurationError('CLOUDINARY_CLOUD_NAME_INVALID', 'CLOUDINARY_CLOUD_NAME contains an invalid value.');
+  }
 
   return { cloudName, apiKey, apiSecret };
 }
@@ -191,6 +230,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const databaseSslCaPath = env.DATABASE_SSL_CA_PATH?.trim();
   const databaseSslCaBase64 = env.DATABASE_SSL_CA_BASE64?.trim();
   const cloudinary = readCloudinary(env);
+  const productMediaNamespace = readProductMediaNamespace(env.PRODUCT_MEDIA_NAMESPACE, cloudinary !== undefined);
 
   return {
     nodeEnv,
@@ -201,6 +241,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     adminOrigin,
     allowedOrigins: [...new Set([customerOrigin, adminOrigin])],
     pgPoolMax: readPoolMax(env.PG_POOL_MAX),
+    productMediaMaxPerProduct: readProductMediaLimit(env.PRODUCT_MEDIA_MAX_PER_PRODUCT),
+    productMediaNamespace,
     ...(databaseUrl ? { databaseUrl } : {}),
     ...(queueDatabaseUrl ? { queueDatabaseUrl } : {}),
     ...(authJwtSecret ? { authJwtSecret } : {}),

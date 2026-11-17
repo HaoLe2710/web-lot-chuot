@@ -148,6 +148,18 @@ export const AdminProductListItemSchema = Type.Object({
   maxPrice: Type.Union([VndPriceSchema, Type.Null()]),
 }, { additionalProperties: false });
 
+export const PublicProductMediaSchema = Type.Object({
+  id: IdSchema,
+  variantId: Type.Union([IdSchema, Type.Null()]),
+  mimeType: Type.String(),
+  widthPx: Type.Union([Type.Integer({ minimum: 1 }), Type.Null()]),
+  heightPx: Type.Union([Type.Integer({ minimum: 1 }), Type.Null()]),
+  sortOrder: Type.Integer(),
+  isPrimary: Type.Boolean(),
+  url: Type.String({ format: 'uri' }),
+  thumbnailUrl: Type.String({ format: 'uri' }),
+}, { additionalProperties: false });
+
 export const AdminProductDetailSchema = Type.Object({
   product: ProductSchema,
   productType: ProductTypeSchema,
@@ -186,15 +198,9 @@ export const PublicProductSchema = Type.Object({
     price: VndPriceSchema,
     currency: Type.Literal('VND'),
     isDefault: Type.Boolean(),
+    media: Type.Array(PublicProductMediaSchema, { maxItems: 20 }),
   }, { additionalProperties: false })),
-  media: Type.Array(Type.Object({
-    id: IdSchema,
-    mimeType: Type.String(),
-    widthPx: Type.Union([Type.Integer({ minimum: 1 }), Type.Null()]),
-    heightPx: Type.Union([Type.Integer({ minimum: 1 }), Type.Null()]),
-    sortOrder: Type.Integer(),
-    isPrimary: Type.Boolean(),
-  }, { additionalProperties: false })),
+  media: Type.Array(PublicProductMediaSchema, { maxItems: 20 }),
 }, { additionalProperties: false });
 
 export const ProductTypeInputSchema = Type.Object({

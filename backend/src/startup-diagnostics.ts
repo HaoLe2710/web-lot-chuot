@@ -1,6 +1,7 @@
 export const startupStages = [
   'configuration',
   'identity_configuration',
+  'media_storage',
   'database_configuration',
   'database_inspection',
   'database_services',
@@ -49,6 +50,10 @@ const ALLOWED_ERROR_CODES = new Set([
   'AUTH_JWT_SECRET_TOO_SHORT',
   'AUTH_JWT_SECRET_REQUIRED',
   'CLOUDINARY_CONFIG_INCOMPLETE',
+  'CLOUDINARY_CLOUD_NAME_INVALID',
+  'PRODUCT_MEDIA_MAX_PER_PRODUCT_INVALID',
+  'PRODUCT_MEDIA_NAMESPACE_INVALID',
+  'PRODUCT_MEDIA_NAMESPACE_REQUIRED',
   'DATABASE_URL_ENCODING_INVALID',
   'DATABASE_CA_EMPTY',
   'DATABASE_CA_PEM_MISSING',

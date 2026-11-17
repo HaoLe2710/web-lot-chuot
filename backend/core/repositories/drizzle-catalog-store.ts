@@ -7,6 +7,7 @@ import {
   exists,
   ilike,
   inArray,
+  like,
   max,
   min,
   sql,
@@ -25,13 +26,16 @@ import {
 } from '../database/schema/tables.js';
 import { createEntityId } from '../ids/entity-id.js';
 import type {
+  CatalogMediaEntry,
   CatalogPageQuery,
   CatalogStore,
   CatalogUnitOfWork,
+  NewMediaAsset,
   Page,
   ProductCategoryAssignment,
   ProductListRow,
   ProductPageQuery,
+  ReadyMediaMetadata,
 } from './catalog-store.js';
 
 type Database = DatabaseClient['db'];
@@ -40,6 +44,18 @@ type Executor = Database | Transaction;
 
 function pageOffset(query: CatalogPageQuery): number {
   return (query.page - 1) * query.pageSize;
+}
+
+function escapeLike(value: string): string {
+  return value.replace(/[\\%_]/g, '\\$&');
+}
+
+function pendingVariantId(storageKey: string, prefix: string, mediaId: string): string | null | undefined {
+  if (!storageKey.startsWith(prefix)) return undefined;
+  const parts = storageKey.slice(prefix.length).split('/');
+  if (parts[0] === 'product' && parts.length === 2 && parts[1] === mediaId) return null;
+  if (parts[0] === 'variant' && parts.length === 3 && parts[1] && parts[2] === mediaId) return parts[1];
+  return undefined;
 }
 
 function activeFilter(query: CatalogPageQuery, field: typeof productTypes.isActive | typeof productMetadata.isActive): SQL | undefined {
@@ -297,6 +313,70 @@ class DrizzleCatalogStore implements CatalogStore {
       list.push(row.category);
       categoriesByProduct.set(row.productId, list);
     }
+    const primaryMediaByProduct = new Map<string, CatalogMediaEntry>();
+    if (query.publicOnly && ids.length > 0) {
+      const mediaRows = await this.db.select({
+        productId: productMedia.productId,
+        id: mediaAssets.id,
+        variantId: productMedia.variantId,
+        mimeType: mediaAssets.mimeType,
+        widthPx: mediaAssets.widthPx,
+        heightPx: mediaAssets.heightPx,
+        sortOrder: productMedia.sortOrder,
+        isPrimary: productMedia.isPrimary,
+        storageKey: mediaAssets.storageKey,
+        provider: mediaAssets.provider,
+        visibility: mediaAssets.visibility,
+        status: mediaAssets.status,
+        byteSize: mediaAssets.byteSize,
+        ownerUserId: mediaAssets.ownerUserId,
+        createdAt: mediaAssets.createdAt,
+      }).from(productMedia)
+        .innerJoin(mediaAssets, eq(mediaAssets.id, productMedia.mediaId))
+        .where(and(
+          inArray(productMedia.productId, ids),
+          sql`${productMedia.variantId} IS NULL`,
+          eq(mediaAssets.visibility, 'PUBLIC'),
+          eq(mediaAssets.status, 'READY'),
+        ))
+        .orderBy(desc(productMedia.isPrimary), asc(productMedia.sortOrder), asc(mediaAssets.id));
+      for (const { productId, ...entry } of mediaRows) {
+        if (!primaryMediaByProduct.has(productId)) primaryMediaByProduct.set(productId, entry);
+      }
+      const defaultVariantMediaRows = await this.db.select({
+        productId: productMedia.productId,
+        id: mediaAssets.id,
+        variantId: productMedia.variantId,
+        mimeType: mediaAssets.mimeType,
+        widthPx: mediaAssets.widthPx,
+        heightPx: mediaAssets.heightPx,
+        sortOrder: productMedia.sortOrder,
+        isPrimary: productMedia.isPrimary,
+        storageKey: mediaAssets.storageKey,
+        provider: mediaAssets.provider,
+        visibility: mediaAssets.visibility,
+        status: mediaAssets.status,
+        byteSize: mediaAssets.byteSize,
+        ownerUserId: mediaAssets.ownerUserId,
+        createdAt: mediaAssets.createdAt,
+      }).from(productMedia)
+        .innerJoin(mediaAssets, eq(mediaAssets.id, productMedia.mediaId))
+        .innerJoin(productVariants, and(
+          eq(productVariants.productId, productMedia.productId),
+          eq(productVariants.id, productMedia.variantId),
+        ))
+        .where(and(
+          inArray(productMedia.productId, ids),
+          eq(productVariants.isDefault, true),
+          eq(productVariants.status, 'ACTIVE'),
+          eq(mediaAssets.visibility, 'PUBLIC'),
+          eq(mediaAssets.status, 'READY'),
+        ))
+        .orderBy(desc(productMedia.isPrimary), asc(productMedia.sortOrder), asc(mediaAssets.id));
+      for (const { productId, ...entry } of defaultVariantMediaRows) {
+        if (!primaryMediaByProduct.has(productId)) primaryMediaByProduct.set(productId, entry);
+      }
+    }
     return {
       items: rows.map((row) => ({
         product: row.product,
@@ -305,6 +385,7 @@ class DrizzleCatalogStore implements CatalogStore {
         variantCount: row.variantCount ?? 0,
         minPrice: row.minPrice ?? null,
         maxPrice: row.maxPrice ?? null,
+        primaryMedia: primaryMediaByProduct.get(row.product.id) ?? null,
       })),
       total: totals[0]?.total ?? 0,
     };
@@ -334,7 +415,22 @@ class DrizzleCatalogStore implements CatalogStore {
       .where(and(eq(productCategories.productId, id), ...(publicOnly ? [eq(categories.status, 'ACTIVE')] : [])))
       .orderBy(asc(categories.sortOrder), asc(categories.name));
     const variants = await this.listVariants(id, publicOnly);
-    const media = await this.db.select({ id: mediaAssets.id, mimeType: mediaAssets.mimeType, widthPx: mediaAssets.widthPx, heightPx: mediaAssets.heightPx, sortOrder: productMedia.sortOrder, isPrimary: productMedia.isPrimary })
+    const media = await this.db.select({
+      id: mediaAssets.id,
+      variantId: productMedia.variantId,
+      mimeType: mediaAssets.mimeType,
+      widthPx: mediaAssets.widthPx,
+      heightPx: mediaAssets.heightPx,
+      sortOrder: productMedia.sortOrder,
+      isPrimary: productMedia.isPrimary,
+      storageKey: mediaAssets.storageKey,
+      provider: mediaAssets.provider,
+      visibility: mediaAssets.visibility,
+      status: mediaAssets.status,
+      byteSize: mediaAssets.byteSize,
+      ownerUserId: mediaAssets.ownerUserId,
+      createdAt: mediaAssets.createdAt,
+    })
       .from(productMedia)
       .innerJoin(mediaAssets, eq(mediaAssets.id, productMedia.mediaId))
       .where(and(
@@ -344,13 +440,205 @@ class DrizzleCatalogStore implements CatalogStore {
         eq(mediaAssets.status, 'READY'),
       ))
       .orderBy(asc(productMedia.sortOrder));
+    const variantMedia = await this.db.select({
+      id: mediaAssets.id,
+      variantId: productMedia.variantId,
+      mimeType: mediaAssets.mimeType,
+      widthPx: mediaAssets.widthPx,
+      heightPx: mediaAssets.heightPx,
+      sortOrder: productMedia.sortOrder,
+      isPrimary: productMedia.isPrimary,
+      storageKey: mediaAssets.storageKey,
+      provider: mediaAssets.provider,
+      visibility: mediaAssets.visibility,
+      status: mediaAssets.status,
+      byteSize: mediaAssets.byteSize,
+      ownerUserId: mediaAssets.ownerUserId,
+      createdAt: mediaAssets.createdAt,
+    }).from(productMedia)
+      .innerJoin(mediaAssets, eq(mediaAssets.id, productMedia.mediaId))
+      .where(and(
+        eq(productMedia.productId, id),
+        sql`${productMedia.variantId} IS NOT NULL`,
+        eq(mediaAssets.visibility, 'PUBLIC'),
+        eq(mediaAssets.status, 'READY'),
+      ))
+      .orderBy(asc(productMedia.variantId), asc(productMedia.sortOrder));
     return {
       product: joined.product,
       productType: joined.productType,
       categories: assigned.map(({ category, isPrimary }) => ({ ...category, isPrimary })),
       variants,
       media,
+      variantMedia,
     };
+  }
+
+  async lockProductMedia(id: string) {
+    const [row] = await this.db.select().from(products).where(eq(products.id, id)).for('update').limit(1);
+    return row ?? null;
+  }
+
+  async countProductMedia(id: string, namespace: string): Promise<number> {
+    const prefix = `pod-commerce/${namespace}/product-media/${id}/`;
+    const [references, pending] = await Promise.all([
+      this.db.selectDistinct({ mediaId: productMedia.mediaId })
+      .from(productMedia)
+      .where(eq(productMedia.productId, id)),
+      this.db.select({ mediaId: mediaAssets.id }).from(mediaAssets).where(and(
+        eq(mediaAssets.provider, 'cloudinary'),
+        eq(mediaAssets.kind, 'PRODUCT'),
+        eq(mediaAssets.status, 'UPLOADING'),
+        like(mediaAssets.storageKey, `${escapeLike(prefix)}%`),
+      )),
+    ]);
+    return new Set([
+      ...references.map(({ mediaId }) => mediaId),
+      ...pending.map(({ mediaId }) => mediaId),
+    ]).size;
+  }
+
+  async listPendingProductMedia(id: string, namespace: string): Promise<CatalogMediaEntry[]> {
+    const prefix = `pod-commerce/${namespace}/product-media/${id}/`;
+    const rows = await this.db.select().from(mediaAssets).where(and(
+      eq(mediaAssets.provider, 'cloudinary'),
+      eq(mediaAssets.kind, 'PRODUCT'),
+      eq(mediaAssets.status, 'UPLOADING'),
+      like(mediaAssets.storageKey, `${escapeLike(prefix)}%`),
+    )).orderBy(asc(mediaAssets.createdAt), asc(mediaAssets.id));
+    return rows.flatMap((asset) => {
+      const variantId = pendingVariantId(asset.storageKey, prefix, asset.id);
+      if (variantId === undefined) return [];
+      return [{
+        id: asset.id,
+        variantId,
+        mimeType: asset.mimeType,
+        widthPx: asset.widthPx,
+        heightPx: asset.heightPx,
+        sortOrder: 0,
+        isPrimary: false,
+        storageKey: asset.storageKey,
+        provider: asset.provider,
+        visibility: asset.visibility,
+        status: asset.status,
+        byteSize: asset.byteSize,
+        ownerUserId: asset.ownerUserId,
+        createdAt: asset.createdAt,
+      }];
+    });
+  }
+
+  async getMediaAsset(id: string) {
+    const [row] = await this.db.select().from(mediaAssets).where(eq(mediaAssets.id, id)).limit(1);
+    return row ?? null;
+  }
+
+  async createMediaAsset(input: NewMediaAsset) {
+    const [row] = await this.db.insert(mediaAssets).values(input).returning();
+    if (!row) throw new Error('Media upload intent insert returned no row.');
+    return row;
+  }
+
+  async getProductMedia(productId: string, variantId?: string | null): Promise<CatalogMediaEntry[]> {
+    const conditions: SQL[] = [eq(productMedia.productId, productId)];
+    if (variantId === null) conditions.push(sql`${productMedia.variantId} IS NULL`);
+    else if (variantId !== undefined) conditions.push(eq(productMedia.variantId, variantId));
+    return this.db.select({
+      id: mediaAssets.id,
+      variantId: productMedia.variantId,
+      mimeType: mediaAssets.mimeType,
+      widthPx: mediaAssets.widthPx,
+      heightPx: mediaAssets.heightPx,
+      sortOrder: productMedia.sortOrder,
+      isPrimary: productMedia.isPrimary,
+      storageKey: mediaAssets.storageKey,
+      provider: mediaAssets.provider,
+      visibility: mediaAssets.visibility,
+      status: mediaAssets.status,
+      byteSize: mediaAssets.byteSize,
+      ownerUserId: mediaAssets.ownerUserId,
+      createdAt: mediaAssets.createdAt,
+    }).from(productMedia)
+      .innerJoin(mediaAssets, eq(mediaAssets.id, productMedia.mediaId))
+      .where(and(...conditions))
+      .orderBy(asc(productMedia.variantId), asc(productMedia.sortOrder), asc(mediaAssets.id));
+  }
+
+  async listProductMedia(productId: string): Promise<CatalogMediaEntry[]> {
+    return this.getProductMedia(productId);
+  }
+
+  async reserveProductMedia(productId: string, variantId: string | null, mediaId: string): Promise<void> {
+    const scope = variantId === null ? sql`${productMedia.variantId} IS NULL` : eq(productMedia.variantId, variantId);
+    const current = await this.db.select({ nextOrder: max(productMedia.sortOrder) }).from(productMedia)
+      .where(and(eq(productMedia.productId, productId), scope));
+    await this.db.insert(productMedia).values({
+      id: createEntityId('pmi'), productId, variantId, mediaId,
+      sortOrder: (current[0]?.nextOrder ?? -1) + 1,
+      isPrimary: false,
+    });
+  }
+
+  async removeProductMedia(productId: string, mediaId: string): Promise<void> {
+    await this.db.delete(productMedia).where(and(eq(productMedia.productId, productId), eq(productMedia.mediaId, mediaId)));
+  }
+
+  async updateMediaAssetReady(id: string, metadata: ReadyMediaMetadata) {
+    const [row] = await this.db.update(mediaAssets).set({
+      status: 'READY',
+      visibility: 'PUBLIC',
+      kind: 'PRODUCT',
+      mimeType: metadata.mimeType,
+      byteSize: metadata.byteSize,
+      widthPx: metadata.widthPx,
+      heightPx: metadata.heightPx,
+      updatedAt: new Date(),
+    }).where(eq(mediaAssets.id, id)).returning();
+    return row ?? null;
+  }
+
+  async updateMediaAssetStatus(id: string, status: typeof mediaAssets.$inferSelect.status): Promise<void> {
+    await this.db.update(mediaAssets).set({ status, updatedAt: new Date() }).where(eq(mediaAssets.id, id));
+  }
+
+  async ensureProductMediaPrimary(productId: string, variantId: string | null, mediaId: string): Promise<void> {
+    const scope = variantId === null ? sql`${productMedia.variantId} IS NULL` : eq(productMedia.variantId, variantId);
+    const existing = await this.db.select({ id: productMedia.mediaId }).from(productMedia)
+      .innerJoin(mediaAssets, eq(mediaAssets.id, productMedia.mediaId))
+      .where(and(
+        eq(productMedia.productId, productId),
+        scope,
+        eq(productMedia.isPrimary, true),
+        eq(mediaAssets.visibility, 'PUBLIC'),
+        eq(mediaAssets.status, 'READY'),
+      )).limit(1);
+    if (existing.length > 0) return;
+    await this.db.update(productMedia).set({ isPrimary: false }).where(and(eq(productMedia.productId, productId), scope));
+    await this.db.update(productMedia).set({ isPrimary: true })
+      .where(and(eq(productMedia.productId, productId), eq(productMedia.mediaId, mediaId), scope));
+  }
+
+  async replaceProductMediaGallery(productId: string, variantId: string | null, mediaIds: string[]): Promise<void> {
+    const conditions: SQL[] = [eq(productMedia.productId, productId)];
+    conditions.push(variantId === null ? sql`${productMedia.variantId} IS NULL` : eq(productMedia.variantId, variantId));
+    await this.db.delete(productMedia).where(and(...conditions));
+    if (mediaIds.length === 0) return;
+    await this.db.insert(productMedia).values(mediaIds.map((mediaId, index) => ({
+      id: createEntityId('pmi'),
+      productId,
+      variantId,
+      mediaId,
+      sortOrder: index,
+      isPrimary: index === 0,
+    })));
+  }
+
+  async listMediaAssetsForProduct(productId: string, mediaIds: string[]) {
+    if (mediaIds.length === 0) return [];
+    const rows = await this.db.select({ asset: mediaAssets }).from(productMedia)
+      .innerJoin(mediaAssets, eq(mediaAssets.id, productMedia.mediaId))
+      .where(and(eq(productMedia.productId, productId), inArray(productMedia.mediaId, mediaIds)));
+    return rows.map(({ asset }) => asset);
   }
 
   async createProduct(input: Pick<typeof products.$inferSelect, 'productTypeId' | 'name' | 'slug' | 'description' | 'metadata' | 'optionConfig' | 'baseArtworkMediaId' | 'status'>) {

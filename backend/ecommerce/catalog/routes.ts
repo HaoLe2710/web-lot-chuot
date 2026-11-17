@@ -19,6 +19,7 @@ import {
   ProductTypeInputSchema,
   ProductTypePatchSchema,
   ProductTypeSchema,
+  PublicProductMediaSchema,
   PublicProductSchema,
   VariantInputSchema,
   VariantPatchSchema,
@@ -68,6 +69,7 @@ const ProductListPublicSchema = Type.Object({
   productType: Type.Object({ id: Type.String(), code: Type.String(), name: Type.String() }, { additionalProperties: false }),
   categories: Type.Array(Type.Object({ id: Type.String(), name: Type.String(), slug: Type.String() }, { additionalProperties: false })),
   minPrice: Type.Union([Type.String(), Type.Null()]), maxPrice: Type.Union([Type.String(), Type.Null()]),
+  media: Type.Array(PublicProductMediaSchema, { maxItems: 1 }),
 }, { additionalProperties: false });
 const AllErrors = {
   400: ProblemSchema, 401: ProblemSchema, 403: ProblemSchema, 404: ProblemSchema, 409: ProblemSchema, 422: ProblemSchema, 429: ProblemSchema, 500: ProblemSchema,

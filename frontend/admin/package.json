@@ -6,6 +6,7 @@
     "build": "next build",
     "start": "next start --hostname 127.0.0.1 --port 3001",
     "lint": "eslint .",
+    "test": "vitest run --config vitest.config.mts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
@@ -22,11 +23,14 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
+    "@testing-library/react": "^16.3.3",
     "@types/node": "^22.19.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "jsdom": "^31.0.1",
     "postcss": "^8.5.6",
     "tailwindcss": "^4.3.5",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "vitest": "^5.1.0"
   }
 }

@@ -1,10 +1,12 @@
 import type { JsonObject } from '../../core/database/schema/shared.js';
+import type { StoragePort } from '../../core/contracts/storage.js';
 import type {
   CatalogPageQuery,
   CatalogStore,
   CatalogUnitOfWork,
   ProductCategoryAssignment,
   ProductPageQuery,
+  CatalogMediaEntry,
 } from '../../core/repositories/catalog-store.js';
 import { DomainError } from '../../core/shared/domain-error.js';
 import type { ProductInput, ProductPatch, VariantInput, VariantPatch } from './contracts.js';
@@ -125,7 +127,7 @@ function serializeVariant(variant: NonNullable<Awaited<ReturnType<CatalogStore['
 }
 
 export class ProductCatalogService {
-  constructor(private readonly store: CatalogUnitOfWork) {}
+  constructor(private readonly store: CatalogUnitOfWork, private readonly mediaStorage?: StoragePort) {}
 
   async listAdmin(query: ProductPageQuery) {
     const result = await this.store.listProducts(query);
@@ -186,7 +188,9 @@ export class ProductCatalogService {
         updatedAt: category.updatedAt.toISOString(),
       })),
       variants: bundle.variants.map(serializeVariant),
-      media: bundle.media,
+      media: bundle.media.map(({ id, mimeType, widthPx, heightPx, sortOrder, isPrimary }) => ({
+        id, mimeType, widthPx, heightPx, sortOrder, isPrimary,
+      })),
     };
   }
 
@@ -386,8 +390,9 @@ export class ProductCatalogService {
 
   async listPublic(query: CatalogPageQuery & { search?: string; categoryId?: string; productTypeId?: string; sort?: ProductPageQuery['sort'] }) {
     const result = await this.store.listProducts(productPageQuery({ ...query, publicOnly: true }));
+    const mediaStorage = this.mediaStorage;
     return {
-      data: result.items.map(({ product, productType, categories, minPrice, maxPrice }) => ({
+      data: result.items.map(({ product, productType, categories, minPrice, maxPrice, primaryMedia }) => ({
         id: product.id,
         name: product.name,
         slug: product.slug,
@@ -396,6 +401,9 @@ export class ProductCatalogService {
         categories: categories.map(({ id, name, slug }) => ({ id, name, slug })),
         minPrice,
         maxPrice,
+        media: mediaStorage && primaryMedia && isPublicProductMedia(primaryMedia)
+          ? [serializePublicMedia(primaryMedia, mediaStorage)]
+          : [],
       })),
       total: result.total,
     };
@@ -423,6 +431,7 @@ export class ProductCatalogService {
       }];
     });
     const activeVariants = bundle.variants.filter((variant) => variant.status === 'ACTIVE');
+    const mediaStorage = this.mediaStorage;
     return {
       id: bundle.product.id,
       name: bundle.product.name,
@@ -440,8 +449,14 @@ export class ProductCatalogService {
         price: variant.price,
         currency: variant.currency.trim(),
         isDefault: variant.isDefault,
+        media: mediaStorage
+          ? bundle.variantMedia.filter((entry) => entry.variantId === variant.id && isPublicProductMedia(entry))
+              .map((entry) => serializePublicMedia(entry, mediaStorage))
+          : [],
       })),
-      media: bundle.media,
+      media: mediaStorage
+        ? bundle.media.filter(isPublicProductMedia).map((entry) => serializePublicMedia(entry, mediaStorage))
+        : [],
     };
   }
 
@@ -488,4 +503,22 @@ export class ProductCatalogService {
     }
     return [...new Set(violations)];
   }
+}
+
+function isPublicProductMedia(entry: CatalogMediaEntry): boolean {
+  return entry.status === 'READY' && entry.visibility === 'PUBLIC' && entry.provider === 'cloudinary';
+}
+
+function serializePublicMedia(entry: CatalogMediaEntry, storage: StoragePort) {
+  return {
+    id: entry.id,
+    variantId: entry.variantId,
+    mimeType: entry.mimeType,
+    widthPx: entry.widthPx,
+    heightPx: entry.heightPx,
+    sortOrder: entry.sortOrder,
+    isPrimary: entry.isPrimary,
+    url: storage.getProductImageUrl(entry.storageKey, 'display'),
+    thumbnailUrl: storage.getProductImageUrl(entry.storageKey, 'thumbnail'),
+  };
 }
