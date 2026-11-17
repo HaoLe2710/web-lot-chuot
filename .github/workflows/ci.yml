@@ -1,4 +1,4 @@
-name: CI and Netlify Dev
+name: CI and Dev Deployments
 
 on:
   push:
@@ -29,6 +29,7 @@ jobs:
     outputs:
       deploy_customer: ${{ steps.netlify-targets.outputs.deploy_customer }}
       deploy_admin: ${{ steps.netlify-targets.outputs.deploy_admin }}
+      deploy_backend: ${{ steps.hostless-targets.outputs.deploy_backend }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
@@ -57,8 +58,8 @@ jobs:
       - name: Unit tests
         run: pnpm test
 
-      - name: Test Netlify deploy policy and hook client
-        run: node --test .github/scripts/netlify-deploy-policy.test.mjs .github/scripts/post-netlify-build-hook.test.mjs
+      - name: Test deploy policies and clients
+        run: node --test .github/scripts/netlify-deploy-policy.test.mjs .github/scripts/post-netlify-build-hook.test.mjs .github/scripts/hostless-deploy-policy.test.mjs .github/scripts/deploy-hostless-app.test.mjs
 
       - name: Build
         run: pnpm build
@@ -70,9 +71,61 @@ jobs:
           NETLIFY_MANUAL_TARGET: ${{ inputs.deploy_target || '' }}
         run: node .github/scripts/netlify-deploy-policy.mjs
 
-  deploy-customer-dev:
+      - name: Determine Hostless Backend Dev target
+        id: hostless-targets
+        env:
+          HOSTLESS_PUSH_BEFORE: ${{ github.event.before || '' }}
+        run: node .github/scripts/hostless-deploy-policy.mjs
+
+  deploy-backend-dev:
     needs: quality
-    if: ${{ needs.quality.result == 'success' && needs.quality.outputs.deploy_customer == 'true' && github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ needs.quality.result == 'success' && needs.quality.outputs.deploy_backend == 'true' && github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    concurrency:
+      group: hostless-backend-dev
+      cancel-in-progress: false
+    outputs:
+      deployment_id: ${{ steps.deploy.outputs.deployment_id }}
+      commit_sha: ${{ steps.deploy.outputs.commit_sha }}
+      deployment_status: ${{ steps.deploy.outputs.deployment_status }}
+      readiness: ${{ steps.deploy.outputs.readiness }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - name: Refuse stale dev commit
+        id: freshness
+        shell: bash
+        run: |
+          set -euo pipefail
+          current_sha="$(git ls-remote origin refs/heads/dev | awk 'NR == 1 { print $1 }')"
+          if [[ -z "$current_sha" ]]; then
+            echo "Unable to verify the latest dev commit; refusing to deploy to Hostless." >&2
+            exit 1
+          fi
+          if [[ "$current_sha" != "$GITHUB_SHA" ]]; then
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+            echo "Skipping the stale Hostless deploy request."
+          else
+            echo "stale=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Deploy exact commit and wait for Hostless readiness
+        id: deploy
+        if: steps.freshness.outputs.stale != 'true'
+        env:
+          HOSTLESS_API_TOKEN: ${{ secrets.HOSTLESS_API_TOKEN }}
+          HOSTLESS_APP_NAME: web-lot-chuot-api-dev
+          HOSTLESS_COMMIT_SHA: ${{ github.sha }}
+          HOSTLESS_DEPLOY_TIMEOUT_MS: '1800000'
+        run: node .github/scripts/deploy-hostless-app.mjs
+
+  deploy-customer-dev:
+    needs: [quality, deploy-backend-dev]
+    if: ${{ always() && needs.quality.result == 'success' && (needs.deploy-backend-dev.result == 'success' || needs.deploy-backend-dev.result == 'skipped') && needs.quality.outputs.deploy_customer == 'true' && github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     concurrency:
       group: netlify-customer-dev
@@ -106,8 +159,8 @@ jobs:
         run: node .github/scripts/post-netlify-build-hook.mjs
 
   deploy-admin-dev:
-    needs: quality
-    if: ${{ needs.quality.result == 'success' && needs.quality.outputs.deploy_admin == 'true' && github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    needs: [quality, deploy-backend-dev]
+    if: ${{ always() && needs.quality.result == 'success' && (needs.deploy-backend-dev.result == 'success' || needs.deploy-backend-dev.result == 'skipped') && needs.quality.outputs.deploy_admin == 'true' && github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     concurrency:
       group: netlify-admin-dev
