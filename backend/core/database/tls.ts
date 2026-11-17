@@ -41,11 +41,24 @@ function findBackendRoot(startDirectory: string): string {
 const backendRoot = findBackendRoot(dirname(fileURLToPath(import.meta.url)));
 
 export class DatabaseTlsConfigurationError extends Error {
-  constructor(message: string) {
+  constructor(
+    readonly code: DatabaseTlsConfigurationErrorCode,
+    message: string,
+  ) {
     super(message);
     this.name = 'DatabaseTlsConfigurationError';
   }
 }
+
+export type DatabaseTlsConfigurationErrorCode =
+  | 'DATABASE_URL_ENCODING_INVALID'
+  | 'DATABASE_CA_EMPTY'
+  | 'DATABASE_CA_PEM_MISSING'
+  | 'DATABASE_CA_INVALID'
+  | 'DATABASE_CA_BASE64_INVALID'
+  | 'DATABASE_CA_FILE_MISSING'
+  | 'DATABASE_CA_FILE_UNREADABLE'
+  | 'DATABASE_TLS_URL_INVALID';
 
 export interface DatabaseTlsSettings {
   connectionString: string;
@@ -64,7 +77,10 @@ function decodeDatabaseUriPart(value: string, field: string): string {
   try {
     return decodeURIComponent(value);
   } catch {
-    throw new DatabaseTlsConfigurationError(`DATABASE_URL contains invalid encoding in ${field}.`);
+    throw new DatabaseTlsConfigurationError(
+      'DATABASE_URL_ENCODING_INVALID',
+      `DATABASE_URL contains invalid encoding in ${field}.`,
+    );
   }
 }
 
@@ -94,7 +110,7 @@ export function normalizeDatabaseUrlForTls(databaseUrl: string): string {
 
 function validateCaCertificate(contents: string, source: string): string {
   if (!contents.trim()) {
-    throw new DatabaseTlsConfigurationError(`Aiven CA certificate is empty: ${source}.`);
+    throw new DatabaseTlsConfigurationError('DATABASE_CA_EMPTY', `Aiven CA certificate is empty: ${source}.`);
   }
 
   const blocks = [
@@ -102,6 +118,7 @@ function validateCaCertificate(contents: string, source: string): string {
   ];
   if (blocks.length === 0) {
     throw new DatabaseTlsConfigurationError(
+      'DATABASE_CA_PEM_MISSING',
       `Aiven CA certificate contains no PEM certificate: ${source}.`,
     );
   }
@@ -112,6 +129,7 @@ function validateCaCertificate(contents: string, source: string): string {
     }
   } catch {
     throw new DatabaseTlsConfigurationError(
+      'DATABASE_CA_INVALID',
       `Aiven CA certificate is not a valid CA bundle: ${source}.`,
     );
   }
@@ -123,6 +141,7 @@ function decodeCaCertificateBase64(value: string): string {
   const compact = value.trim().replace(/\s+/g, '');
   if (!compact || !/^[A-Za-z0-9+/]*={0,2}$/.test(compact)) {
     throw new DatabaseTlsConfigurationError(
+      'DATABASE_CA_BASE64_INVALID',
       'DATABASE_SSL_CA_BASE64 must be valid Base64-encoded PEM certificate data.',
     );
   }
@@ -136,6 +155,7 @@ function decodeCaCertificateBase64(value: string): string {
       (compact.length % 4 !== 0 || suppliedPadding !== requiredPadding))
   ) {
     throw new DatabaseTlsConfigurationError(
+      'DATABASE_CA_BASE64_INVALID',
       'DATABASE_SSL_CA_BASE64 must be valid Base64-encoded PEM certificate data.',
     );
   }
@@ -147,6 +167,7 @@ function decodeCaCertificateBase64(value: string): string {
     decoded.toString('base64').replace(/=+$/, '') !== unpadded
   ) {
     throw new DatabaseTlsConfigurationError(
+      'DATABASE_CA_BASE64_INVALID',
       'DATABASE_SSL_CA_BASE64 must be valid Base64-encoded PEM certificate data.',
     );
   }
@@ -180,7 +201,10 @@ function readCaCertificate(
       code === 'ENOENT'
         ? `Aiven CA certificate file is missing: ${displayDatabaseSslCaPath(pathValue)}.`
         : `Aiven CA certificate file cannot be read: ${displayDatabaseSslCaPath(pathValue)}.`;
-    throw new DatabaseTlsConfigurationError(label);
+    throw new DatabaseTlsConfigurationError(
+      code === 'ENOENT' ? 'DATABASE_CA_FILE_MISSING' : 'DATABASE_CA_FILE_UNREADABLE',
+      label,
+    );
   }
 
   return {
@@ -194,15 +218,27 @@ export function buildDatabaseTlsSettings(
   caContents: string,
   caPath?: string,
 ): DatabaseTlsSettings {
-  const uri = new URL(databaseUrl);
+  let uri: URL;
+  try {
+    uri = new URL(databaseUrl);
+  } catch {
+    throw new DatabaseTlsConfigurationError(
+      'DATABASE_TLS_URL_INVALID',
+      'DATABASE_URL must be a valid PostgreSQL connection URI.',
+    );
+  }
   if (uri.protocol !== 'postgres:' && uri.protocol !== 'postgresql:') {
-    throw new DatabaseTlsConfigurationError('DATABASE_URL must use PostgreSQL.');
+    throw new DatabaseTlsConfigurationError('DATABASE_TLS_URL_INVALID', 'DATABASE_URL must use PostgreSQL.');
   }
   if (!uri.hostname) {
-    throw new DatabaseTlsConfigurationError('DATABASE_URL must include a PostgreSQL hostname.');
+    throw new DatabaseTlsConfigurationError(
+      'DATABASE_TLS_URL_INVALID',
+      'DATABASE_URL must include a PostgreSQL hostname.',
+    );
   }
   if (!caContents.trim()) {
     throw new DatabaseTlsConfigurationError(
+      'DATABASE_CA_EMPTY',
       `Aiven CA certificate is empty: ${caPath ? displayDatabaseSslCaPath(caPath) : 'DATABASE_SSL_CA_BASE64'}.`,
     );
   }

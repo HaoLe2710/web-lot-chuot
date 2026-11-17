@@ -76,7 +76,7 @@ Copy-Item frontend/customer/.env.example frontend/customer/.env.local
 Copy-Item frontend/admin/.env.example frontend/admin/.env.local
 ```
 
-Set `NEXT_PUBLIC_API_BASE_URL=http://localhost:4000/api/v1` in both frontend `.env.local` files. Keep database credentials, Cloudinary secrets, and JWT secrets server-side. `.env`, `.env.local`, and `backend/certs/` are ignored by Git.
+Set `NEXT_PUBLIC_API_BASE_URL=http://localhost:4000/api/v1` in both frontend `.env.local` files. Keep database credentials, Cloudinary secrets, and JWT secrets server-side. When `DATABASE_URL` is configured, the API also requires `AUTH_JWT_SECRET` with at least 32 bytes; the older `JWT_ACCESS_SECRET` and `JWT_REFRESH_SECRET` names are not used. `.env`, `.env.local`, and `backend/certs/` are ignored by Git.
 
 ## 5. Aiven PostgreSQL and TLS/CA setup
 
@@ -87,6 +87,8 @@ The original `SELF_SIGNED_CERT_IN_CHAIN` failure was caused by the Aiven CA file
 ```dotenv
 DATABASE_SSL_CA_PATH=./certs/aiven-ca.pem
 ```
+
+For container deployments, set `DATABASE_SSL_CA_BASE64` to the Base64-encoded Aiven Project CA. The runtime image does not include the ignored local `backend/certs/` file, and the application keeps strict CA, hostname, and TLS 1.2 verification enabled.
 
 TLS is configured once in `backend/core/database/tls.ts` and used by the runtime `pg` pool, Drizzle Kit, and database/pg-boss check scripts. `DATABASE_SSL_CA_PATH=./certs/aiven-ca.pem` resolves from the backend package root, whether pnpm is invoked at the workspace root or from `backend/`. The helper strips conflicting SSL query parameters (`ssl`, `sslmode`, `sslrootcert`, `sslcert`, `sslkey`, and `uselibpqcompat`) from an internal URI copy; the original `DATABASE_URL` in the ignored `.env` remains unchanged. Connections use the Aiven CA, `rejectUnauthorized: true`, the URI hostname as TLS `servername`, and TLS 1.2 minimum. Node's default hostname identity check remains enabled. No TLS bypass is used. The `sslmode=require` URI parameter alone encrypts but does not authenticate the server; the shared SSL object supplies strict CA-chain and hostname verification.
 

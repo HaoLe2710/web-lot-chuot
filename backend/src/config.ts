@@ -23,12 +23,37 @@ export interface AppConfig {
   cloudinary?: CloudinaryConfig;
 }
 
+export type AppConfigurationErrorCode =
+  | 'NODE_ENV_INVALID'
+  | 'PORT_INVALID'
+  | 'PG_POOL_MAX_INVALID'
+  | 'CUSTOMER_ORIGIN_INVALID'
+  | 'ADMIN_ORIGIN_INVALID'
+  | 'LOG_LEVEL_INVALID'
+  | 'DATABASE_URL_INVALID'
+  | 'QUEUE_DATABASE_URL_INVALID'
+  | 'DATABASE_TLS_REQUIRED'
+  | 'QUEUE_DATABASE_TLS_REQUIRED'
+  | 'AUTH_JWT_SECRET_TOO_SHORT'
+  | 'AUTH_JWT_SECRET_REQUIRED'
+  | 'CLOUDINARY_CONFIG_INCOMPLETE';
+
+export class AppConfigurationError extends Error {
+  constructor(
+    readonly code: AppConfigurationErrorCode,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'AppConfigurationError';
+  }
+}
+
 function readPort(value: string | undefined): number {
   if (value === undefined || value.trim() === '') return 4000;
 
   const port = Number(value);
   if (!Number.isInteger(port) || port < 1 || port > 65_535) {
-    throw new Error('PORT must be an integer between 1 and 65535.');
+    throw new AppConfigurationError('PORT_INVALID', 'PORT must be an integer between 1 and 65535.');
   }
 
   return port;
@@ -39,20 +64,28 @@ function readPoolMax(value: string | undefined): number {
 
   const poolMax = Number(value);
   if (!Number.isInteger(poolMax) || poolMax < 1 || poolMax > 10) {
-    throw new Error('PG_POOL_MAX must be an integer between 1 and 10.');
+    throw new AppConfigurationError(
+      'PG_POOL_MAX_INVALID',
+      'PG_POOL_MAX must be an integer between 1 and 10.',
+    );
   }
 
   return poolMax;
 }
 
-function readOrigin(value: string | undefined, fallback: string, name: string): string {
+function readOrigin(
+  value: string | undefined,
+  fallback: string,
+  name: 'CUSTOMER_ORIGIN' | 'ADMIN_ORIGIN',
+): string {
   const origin = value?.trim() || fallback;
   let parsed: URL;
 
   try {
     parsed = new URL(origin);
   } catch {
-    throw new Error(name + ' must be a valid origin URL.');
+    const code = name === 'CUSTOMER_ORIGIN' ? 'CUSTOMER_ORIGIN_INVALID' : 'ADMIN_ORIGIN_INVALID';
+    throw new AppConfigurationError(code, name + ' must be a valid origin URL.');
   }
 
   if (
@@ -61,13 +94,17 @@ function readOrigin(value: string | undefined, fallback: string, name: string): 
     parsed.username !== '' ||
     parsed.password !== ''
   ) {
-    throw new Error(name + ' must contain only an HTTP(S) origin.');
+    const code = name === 'CUSTOMER_ORIGIN' ? 'CUSTOMER_ORIGIN_INVALID' : 'ADMIN_ORIGIN_INVALID';
+    throw new AppConfigurationError(code, name + ' must contain only an HTTP(S) origin.');
   }
 
   return parsed.origin;
 }
 
-function readDatabaseUrl(value: string | undefined, name: string): string | undefined {
+function readDatabaseUrl(
+  value: string | undefined,
+  name: 'DATABASE_URL' | 'QUEUE_DATABASE_URL',
+): string | undefined {
   const databaseUrl = value?.trim();
   if (!databaseUrl) return undefined;
 
@@ -75,7 +112,8 @@ function readDatabaseUrl(value: string | undefined, name: string): string | unde
   try {
     parsed = new URL(databaseUrl);
   } catch {
-    throw new Error(name + ' must be a valid PostgreSQL connection URI.');
+    const code = name === 'DATABASE_URL' ? 'DATABASE_URL_INVALID' : 'QUEUE_DATABASE_URL_INVALID';
+    throw new AppConfigurationError(code, name + ' must be a valid PostgreSQL connection URI.');
   }
 
   if (
@@ -83,7 +121,8 @@ function readDatabaseUrl(value: string | undefined, name: string): string | unde
     parsed.hostname === '' ||
     parsed.pathname.length < 2
   ) {
-    throw new Error(name + ' must point to a PostgreSQL database.');
+    const code = name === 'DATABASE_URL' ? 'DATABASE_URL_INVALID' : 'QUEUE_DATABASE_URL_INVALID';
+    throw new AppConfigurationError(code, name + ' must point to a PostgreSQL database.');
   }
 
   const sslMode = parsed.searchParams.get('sslmode')?.toLowerCase();
@@ -95,7 +134,9 @@ function readDatabaseUrl(value: string | undefined, name: string): string | unde
     sslFlag === 'true' ||
     sslFlag === '1';
   if (!hasExplicitTls) {
-    throw new Error(
+    const code = name === 'DATABASE_URL' ? 'DATABASE_TLS_REQUIRED' : 'QUEUE_DATABASE_TLS_REQUIRED';
+    throw new AppConfigurationError(
+      code,
       name + ' must explicitly require TLS with sslmode=require, verify-ca, verify-full, or ssl=true.',
     );
   }
@@ -111,7 +152,10 @@ function readCloudinary(env: NodeJS.ProcessEnv): CloudinaryConfig | undefined {
 
   if (values.every((value) => value === '')) return undefined;
   if (values.some((value) => value === '')) {
-    throw new Error('Cloudinary configuration must provide all three credentials.');
+    throw new AppConfigurationError(
+      'CLOUDINARY_CONFIG_INCOMPLETE',
+      'Cloudinary configuration must provide all three credentials.',
+    );
   }
 
   return { cloudName, apiKey, apiSecret };
@@ -120,7 +164,7 @@ function readCloudinary(env: NodeJS.ProcessEnv): CloudinaryConfig | undefined {
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const nodeEnv = env.NODE_ENV ?? 'development';
   if (nodeEnv !== 'development' && nodeEnv !== 'test' && nodeEnv !== 'production') {
-    throw new Error('NODE_ENV must be development, test, or production.');
+    throw new AppConfigurationError('NODE_ENV_INVALID', 'NODE_ENV must be development, test, or production.');
   }
 
   const customerOrigin = readOrigin(
@@ -132,14 +176,17 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const logLevel = env.LOG_LEVEL?.trim() || (nodeEnv === 'development' ? 'debug' : 'info');
   const acceptedLogLevels = ['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'];
   if (!acceptedLogLevels.includes(logLevel)) {
-    throw new Error('LOG_LEVEL must be a supported Pino level.');
+    throw new AppConfigurationError('LOG_LEVEL_INVALID', 'LOG_LEVEL must be a supported Pino level.');
   }
 
   const databaseUrl = readDatabaseUrl(env.DATABASE_URL, 'DATABASE_URL');
   const queueDatabaseUrl = readDatabaseUrl(env.QUEUE_DATABASE_URL, 'QUEUE_DATABASE_URL');
   const authJwtSecret = env.AUTH_JWT_SECRET?.trim();
   if (authJwtSecret && Buffer.byteLength(authJwtSecret, 'utf8') < 32) {
-    throw new Error('AUTH_JWT_SECRET must contain at least 32 bytes.');
+    throw new AppConfigurationError(
+      'AUTH_JWT_SECRET_TOO_SHORT',
+      'AUTH_JWT_SECRET must contain at least 32 bytes.',
+    );
   }
   const databaseSslCaPath = env.DATABASE_SSL_CA_PATH?.trim();
   const databaseSslCaBase64 = env.DATABASE_SSL_CA_BASE64?.trim();
