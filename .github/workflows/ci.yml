@@ -1,19 +1,39 @@
-name: CI
+name: CI and Netlify Dev
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      deploy_target:
+        description: Netlify Dev site to deploy after CI passes
+        required: true
+        default: both
+        type: choice
+        options:
+          - customer
+          - admin
+          - both
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   quality:
     runs-on: ubuntu-latest
+    outputs:
+      deploy_customer: ${{ steps.netlify-targets.outputs.deploy_customer }}
+      deploy_admin: ${{ steps.netlify-targets.outputs.deploy_admin }}
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@v7
@@ -37,5 +57,85 @@ jobs:
       - name: Unit tests
         run: pnpm test
 
+      - name: Test Netlify deploy policy and hook client
+        run: node --test .github/scripts/netlify-deploy-policy.test.mjs .github/scripts/post-netlify-build-hook.test.mjs
+
       - name: Build
         run: pnpm build
+
+      - name: Determine Netlify Dev targets
+        id: netlify-targets
+        env:
+          NETLIFY_PUSH_BEFORE: ${{ github.event.before || '' }}
+          NETLIFY_MANUAL_TARGET: ${{ inputs.deploy_target || '' }}
+        run: node .github/scripts/netlify-deploy-policy.mjs
+
+  deploy-customer-dev:
+    needs: quality
+    if: ${{ needs.quality.result == 'success' && needs.quality.outputs.deploy_customer == 'true' && github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: netlify-customer-dev
+      cancel-in-progress: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Refuse stale dev commit
+        id: freshness
+        shell: bash
+        run: |
+          set -euo pipefail
+          current_sha="$(git ls-remote origin refs/heads/dev | awk 'NR == 1 { print $1 }')"
+          if [[ -z "$current_sha" ]]; then
+            echo "Unable to verify the latest dev commit; refusing to trigger the Build Hook." >&2
+            exit 1
+          fi
+          if [[ "$current_sha" != "$GITHUB_SHA" ]]; then
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+            echo "Skipping the stale Customer deploy request."
+          else
+            echo "stale=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: POST Customer Dev Build Hook
+        if: steps.freshness.outputs.stale != 'true'
+        env:
+          NETLIFY_BUILD_HOOK: ${{ secrets.NETLIFY_CUSTOMER_DEV_HOOK }}
+          NETLIFY_BUILD_HOOK_SECRET_NAME: NETLIFY_CUSTOMER_DEV_HOOK
+        run: node .github/scripts/post-netlify-build-hook.mjs
+
+  deploy-admin-dev:
+    needs: quality
+    if: ${{ needs.quality.result == 'success' && needs.quality.outputs.deploy_admin == 'true' && github.ref == 'refs/heads/dev' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    concurrency:
+      group: netlify-admin-dev
+      cancel-in-progress: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Refuse stale dev commit
+        id: freshness
+        shell: bash
+        run: |
+          set -euo pipefail
+          current_sha="$(git ls-remote origin refs/heads/dev | awk 'NR == 1 { print $1 }')"
+          if [[ -z "$current_sha" ]]; then
+            echo "Unable to verify the latest dev commit; refusing to trigger the Build Hook." >&2
+            exit 1
+          fi
+          if [[ "$current_sha" != "$GITHUB_SHA" ]]; then
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+            echo "Skipping the stale Admin deploy request."
+          else
+            echo "stale=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: POST Admin Dev Build Hook
+        if: steps.freshness.outputs.stale != 'true'
+        env:
+          NETLIFY_BUILD_HOOK: ${{ secrets.NETLIFY_ADMIN_DEV_HOOK }}
+          NETLIFY_BUILD_HOOK_SECRET_NAME: NETLIFY_ADMIN_DEV_HOOK
+        run: node .github/scripts/post-netlify-build-hook.mjs
