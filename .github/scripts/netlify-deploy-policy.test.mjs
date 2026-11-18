@@ -10,6 +10,8 @@ const devPush = {
   ref: 'refs/heads/dev',
   before: 'a'.repeat(40),
   after: 'b'.repeat(40),
+  lastAcceptedCustomerHookSha: 'a'.repeat(40),
+  lastAcceptedAdminHookSha: 'a'.repeat(40),
 };
 
 test('backend, worker, database, and documentation changes do not deploy Netlify sites', () => {
@@ -69,7 +71,7 @@ test('Playwright-only changes do not trigger site builds', () => {
   );
 });
 
-test('push detection compares the before and after commits across the full push range', () => {
+test('push detection compares each site with its last accepted hook through the current commit', () => {
   let receivedRange;
   const targets = determineNetlifyTargets({
     ...devPush,
@@ -82,7 +84,7 @@ test('push detection compares the before and after commits across the full push 
   assert.deepEqual(receivedRange, [devPush.before, devPush.after]);
   assert.equal(targets.deployCustomer, true);
   assert.equal(targets.deployAdmin, true);
-  assert.equal(targets.reason, 'push-diff');
+  assert.equal(targets.reason, 'changes-since-last-accepted-hook');
 });
 
 test('an unavailable push diff falls back to both sites instead of silently skipping', () => {
@@ -93,7 +95,61 @@ test('an unavailable push diff falls back to both sites instead of silently skip
 
   assert.equal(targets.deployCustomer, true);
   assert.equal(targets.deployAdmin, true);
-  assert.equal(targets.reason, 'diff-unavailable-fallback-both');
+  assert.equal(targets.reason, 'diff-unavailable-fallback-targets');
+});
+
+test('missing per-site deployment watermarks safely select the affected sites', () => {
+  const targets = determineNetlifyTargets({
+    ...devPush,
+    lastAcceptedCustomerHookSha: '',
+    lastAcceptedAdminHookSha: 'a'.repeat(40),
+    diffPaths: () => [],
+  });
+
+  assert.equal(targets.deployCustomer, true);
+  assert.equal(targets.deployAdmin, false);
+  assert.equal(targets.reason, 'deployment-baseline-unavailable-fallback-targets');
+});
+
+test('a docs-only push recovers Admin changes after a cancelled run', () => {
+  const backendFeatureSha = 'b'.repeat(40);
+  const docsSha = 'c'.repeat(40);
+  const lastCustomerHookSha = backendFeatureSha;
+  const lastAdminHookSha = 'a'.repeat(40);
+  const receivedRanges = [];
+  const targets = determineNetlifyTargets({
+    eventName: 'push',
+    ref: 'refs/heads/dev',
+    before: backendFeatureSha,
+    after: docsSha,
+    lastAcceptedCustomerHookSha: lastCustomerHookSha,
+    lastAcceptedAdminHookSha: lastAdminHookSha,
+    diffPaths: (from, to) => {
+      receivedRanges.push([from, to]);
+      return from === lastAdminHookSha
+        ? ['frontend/admin/src/components/inventory-list.tsx', 'docs/inventory/report.md']
+        : ['docs/inventory/report.md'];
+    },
+  });
+
+  assert.deepEqual(receivedRanges, [[lastCustomerHookSha, docsSha], [lastAdminHookSha, docsSha]]);
+  assert.equal(targets.deployCustomer, false);
+  assert.equal(targets.deployAdmin, true);
+  assert.equal(targets.reason, 'changes-since-last-accepted-hook');
+});
+
+test('a docs-only push after accepted hooks does not retrigger either site', () => {
+  const targets = determineNetlifyTargets({
+    ...devPush,
+    after: 'c'.repeat(40),
+    lastAcceptedCustomerHookSha: 'b'.repeat(40),
+    lastAcceptedAdminHookSha: 'b'.repeat(40),
+    diffPaths: () => ['docs/inventory/report.md'],
+  });
+
+  assert.equal(targets.deployCustomer, false);
+  assert.equal(targets.deployAdmin, false);
+  assert.equal(targets.reason, 'changes-since-last-accepted-hook');
 });
 
 test('main, pull requests, and dispatches on other branches never select Netlify deploys', () => {
@@ -139,6 +195,22 @@ test('manual dispatch can select Customer, Admin, or both without a diff', () =>
   assert.deepEqual([customer.deployCustomer, customer.deployAdmin], [true, false]);
   assert.deepEqual([admin.deployCustomer, admin.deployAdmin], [false, true]);
   assert.deepEqual([both.deployCustomer, both.deployAdmin], [true, true]);
+});
+
+test('manual redeployment supports Backend + Admin or Backend + Customer + Admin', () => {
+  const backendAdmin = determineNetlifyTargets({
+    eventName: 'workflow_dispatch',
+    ref: 'refs/heads/dev',
+    manualTarget: 'backend-admin',
+  });
+  const all = determineNetlifyTargets({
+    eventName: 'workflow_dispatch',
+    ref: 'refs/heads/dev',
+    manualTarget: 'all',
+  });
+
+  assert.deepEqual([backendAdmin.deployCustomer, backendAdmin.deployAdmin], [false, true]);
+  assert.deepEqual([all.deployCustomer, all.deployAdmin], [true, true]);
 });
 
 test('a failed quality job cannot produce deploy targets', () => {

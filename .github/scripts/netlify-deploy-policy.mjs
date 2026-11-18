@@ -77,19 +77,23 @@ export function readChangedPaths(before, after) {
     .filter(Boolean);
 }
 
-function targetFromManualChoice(choice) {
+function targetsFromManualChoice(choice) {
+  if (choice === 'backend') return { customer: false, admin: false };
+  if (choice === 'backend-admin') return { customer: false, admin: true };
+  if (choice === 'all') return { customer: true, admin: true };
   if (choice === 'customer') return { customer: true, admin: false };
   if (choice === 'admin') return { customer: false, admin: true };
   if (choice === 'both') return { customer: true, admin: true };
-  throw new Error('Manual deploy target must be customer, admin, or both.');
+  throw new Error('Manual deployment set is invalid.');
 }
 
 export function determineNetlifyTargets({
   eventName,
   ref,
-  before,
   after,
   manualTarget,
+  lastAcceptedCustomerHookSha,
+  lastAcceptedAdminHookSha,
   qualityResult = 'success',
   diffPaths = readChangedPaths,
 }) {
@@ -99,17 +103,31 @@ export function determineNetlifyTargets({
   if (ref !== DEV_REF) {
     reason = 'not-dev-branch';
   } else if (eventName === 'workflow_dispatch') {
-    targets = targetFromManualChoice(manualTarget);
+    targets = targetsFromManualChoice(manualTarget);
     reason = 'manual-selection';
   } else if (eventName === 'push') {
-    const changedPaths = diffPaths(before, after);
-    if (changedPaths === null) {
-      targets = { customer: true, admin: true };
-      reason = 'diff-unavailable-fallback-both';
-    } else {
-      targets = classifyChangedPaths(changedPaths);
-      reason = 'push-diff';
+    let needsFallback = false;
+    let fallbackReason = '';
+    for (const [target, baseline] of [
+      ['customer', lastAcceptedCustomerHookSha],
+      ['admin', lastAcceptedAdminHookSha],
+    ]) {
+      if (!/^[0-9a-f]{40}$/i.test(baseline ?? '')) {
+        targets[target] = true;
+        needsFallback = true;
+        fallbackReason ||= 'deployment-baseline-unavailable-fallback-targets';
+        continue;
+      }
+      const changedPaths = diffPaths(baseline, after);
+      if (changedPaths === null) {
+        targets[target] = true;
+        needsFallback = true;
+        fallbackReason ||= 'diff-unavailable-fallback-targets';
+        continue;
+      }
+      targets[target] = classifyChangedPaths(changedPaths)[target];
     }
+    reason = needsFallback ? fallbackReason : 'changes-since-last-accepted-hook';
   }
 
   return {
@@ -124,15 +142,22 @@ function runFromGitHubActions() {
   const targets = determineNetlifyTargets({
     eventName: process.env.GITHUB_EVENT_NAME ?? '',
     ref: process.env.GITHUB_REF ?? '',
-    before: process.env.NETLIFY_PUSH_BEFORE ?? '',
     after: process.env.GITHUB_SHA ?? '',
     manualTarget: process.env.NETLIFY_MANUAL_TARGET ?? '',
+    lastAcceptedCustomerHookSha: process.env.NETLIFY_CUSTOMER_LAST_ACCEPTED_HOOK_SHA ?? '',
+    lastAcceptedAdminHookSha: process.env.NETLIFY_ADMIN_LAST_ACCEPTED_HOOK_SHA ?? '',
     // This step is last in the quality job and runs only after every gate succeeds.
     qualityResult: 'success',
   });
 
-  if (targets.reason === 'diff-unavailable-fallback-both') {
-    console.warn('Could not determine the push diff; enabling both Dev deploy targets as a safe fallback.');
+  if (targets.reason === 'deployment-baseline-unavailable-fallback-targets') {
+    console.warn('No accepted Dev Build Hook baseline was available; enabling the affected Dev target as a safe fallback.');
+  } else if (targets.reason === 'diff-unavailable-fallback-targets') {
+    console.warn('Could not determine the target diff; enabling the affected Dev target as a safe fallback.');
+  } else if (targets.reason === 'changes-since-last-accepted-hook' && !targets.customer && !targets.admin) {
+    console.log('No Customer or Admin build changes exist since their last accepted Dev Build Hook.');
+  } else if (targets.reason === 'changes-since-last-accepted-hook' && targets.customer && targets.admin) {
+    console.log('Customer and Admin build changes exist since their last accepted Dev Build Hooks.');
   }
 
   const output = [

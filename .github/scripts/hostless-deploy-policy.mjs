@@ -43,6 +43,12 @@ export function hasBackendChanges(changedPaths) {
   });
 }
 
+function manualBackendSelection(selection) {
+  if (selection === 'backend' || selection === 'backend-admin' || selection === 'all') return true;
+  if (selection === 'customer' || selection === 'admin' || selection === 'both') return false;
+  throw new Error('Manual deployment set is invalid.');
+}
+
 export function readChangedPaths(before, after) {
   if (!before || !after || /^0+$/.test(before)) return null;
 
@@ -60,8 +66,9 @@ export function readChangedPaths(before, after) {
 export function determineHostlessBackendTarget({
   eventName,
   ref,
-  before,
   after,
+  lastSuccessfulSha,
+  manualTarget,
   qualityResult = 'success',
   diffPaths = readChangedPaths,
 }) {
@@ -70,14 +77,22 @@ export function determineHostlessBackendTarget({
 
   if (ref !== DEV_REF) {
     reason = 'not-dev-branch';
+  } else if (eventName === 'workflow_dispatch') {
+    backend = manualBackendSelection(manualTarget);
+    reason = backend ? 'manual-selection' : 'manual-selection-excludes-backend';
   } else if (eventName === 'push') {
-    const changedPaths = diffPaths(before, after);
-    if (changedPaths === null) {
+    if (!/^[0-9a-f]{40}$/i.test(lastSuccessfulSha ?? '')) {
       backend = true;
-      reason = 'diff-unavailable-fallback-backend';
+      reason = 'deployment-baseline-unavailable-fallback-backend';
     } else {
-      backend = hasBackendChanges(changedPaths);
-      reason = 'push-diff';
+      const changedPaths = diffPaths(lastSuccessfulSha, after);
+      if (changedPaths === null) {
+        backend = true;
+        reason = 'diff-unavailable-fallback-backend';
+      } else {
+        backend = hasBackendChanges(changedPaths);
+        reason = backend ? 'changes-since-last-successful-deploy' : 'no-backend-changes-since-last-successful-deploy';
+      }
     }
   }
 
@@ -92,14 +107,15 @@ function runFromGitHubActions() {
   const target = determineHostlessBackendTarget({
     eventName: process.env.GITHUB_EVENT_NAME ?? '',
     ref: process.env.GITHUB_REF ?? '',
-    before: process.env.HOSTLESS_PUSH_BEFORE ?? '',
     after: process.env.GITHUB_SHA ?? '',
+    lastSuccessfulSha: process.env.HOSTLESS_LAST_SUCCESSFUL_SHA ?? '',
+    manualTarget: process.env.MANUAL_DEPLOYMENT_SET ?? '',
     // This step runs last in the quality job, after every quality gate passes.
     qualityResult: 'success',
   });
 
-  if (target.reason === 'diff-unavailable-fallback-backend') {
-    console.warn('Could not determine the push diff; enabling the Hostless Dev backend deploy as a safe fallback.');
+  if (target.reason.endsWith('fallback-backend')) {
+    console.warn('No usable backend deployment baseline was available; enabling the Hostless Dev backend deploy as a safe fallback.');
   }
 
   const output = [
