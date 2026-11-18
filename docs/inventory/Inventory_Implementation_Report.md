@@ -96,7 +96,7 @@ The reservation engine also reads `order_items` and `product_variants`; movement
 | Docker image build | NOT RUN; Docker CLI was present but the engine was unavailable. |
 | Targeted secret-pattern scan | PASS; 33 changed/untracked files scanned, zero matches for private-key markers, AWS/GitHub tokens, JWT literals, or credential-bearing database URIs. No dedicated secret-scanner binary is installed, so this is not a Gitleaks-equivalent scan. |
 | `git diff --check` | PASS; Git emitted only expected Windows LF/CRLF normalization warnings. |
-| Hostless / Netlify deployment | Pending push and GitHub Actions run. Cloud database seed/GRANT and Cloud E2E remain separate. |
+| Hostless / Netlify deployment | Implementation commit `68817b57b17308bfd1966128725ea9207329590a` was pushed to `origin/dev`. GitHub Actions run status could not be retrieved: `gh` is unavailable and the unauthenticated Actions API returned HTTP 403. No run ID, Hostless deployment ID/readiness, or Netlify build/published status is verified. Cloud database seed/GRANT and Cloud E2E remain separate. |
 
 The PostgreSQL concurrency result must remain **NOT VERIFIED** until `inventory.integration.ts` passes against a disposable loopback PostgreSQL instance. Unit tests with an in-memory transaction fake are not evidence of PostgreSQL row-lock behavior.
 
