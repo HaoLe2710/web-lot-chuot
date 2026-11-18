@@ -4,7 +4,8 @@
 
 - Source implementation and local quality gates: **PASS**.
 - Cloudinary upload on Customer Dev: **BLOCKED**. No real Cloudinary upload or browser view was performed, and the additive Aiven migration has not been applied.
-- Hostless and Netlify deployment verification: pending the `dev` push and its workflow run.
+- Hostless Dev deployment and readiness: **PASS** for commit `4810ba07ce4849d25a640d95354fb4143ba1e4cb` (deployment `6afd64636a2363a7e2360ebf`).
+- Netlify Dev Build Hook requests: **accepted** for both sites; Netlify build/publish success was not independently verified.
 - Production: unchanged.
 
 ## Configuration and resolver
@@ -56,8 +57,17 @@ For future folder changes, update the purpose template for new uploads and retai
 | Gitleaks changed-file scan | PASS — 0 findings in 27 changed files |
 | Full workspace Gitleaks scan | 25 findings outside the changed-file set; values were redacted and not copied into this report |
 
-Cloudinary real upload, Customer Dev image display, Hostless deployment, and Netlify Dev publish are not reported as PASS until verified after the push. These results will be added below.
+Cloudinary real upload and Customer Dev image display are not reported as PASS. Hostless readiness passed, but media endpoints still require the pending database migration. The Netlify hook response is distinguished from a published deployment below.
 
 ## Deployment results
 
-Pending `dev` commit and GitHub Actions verification.
+| Item | Result |
+|---|---|
+| Commit pushed to `dev` | `4810ba07ce4849d25a640d95354fb4143ba1e4cb` (`feat(media): centralize media path configuration`); no force push |
+| GitHub Actions | [Run 44268662864](https://github.com/HaoLe2710/web-lot-chuot/actions/runs/44268662864) — quality, Hostless, Customer hook, and Admin hook jobs all succeeded |
+| Hostless | Deployment ID `6afd64636a2363a7e2360ebf`; status `DEPLOYMENT_SUCCESSFUL`; exact commit matched; readiness passed |
+| Customer Netlify Dev hook | HTTP 200 accepted after CI and Hostless readiness; a Netlify build/published deployment was not confirmed |
+| Admin Netlify Dev hook | HTTP 200 accepted after CI and Hostless readiness; a Netlify build/published deployment was not confirmed |
+| Database migration | Generated but not applied to Aiven; apply to the Dev database before using the new Product Media columns |
+
+No real Cloudinary upload or Customer Dev image view was performed. The Cloud Media acceptance state remains **BLOCKED** until the Dev database migration is applied and a real upload is verified through Customer Dev. Netlify build/deployment verification also remains pending because the workflow output confirms only the Build Hook POST and does not include a Netlify build or deployment ID/status.
