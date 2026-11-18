@@ -38,8 +38,11 @@ const uploadIntent: ProductMediaUploadIntent = {
   apiKey: 'public-test-key',
   timestamp: 1_800_000_000,
   signature: 'test-signature',
-  publicId: 'pod-commerce/dev/product-media/prd_test/med_upload_test',
+  assetFolder: 'test-upload-folder',
+  publicId: 'test-public-id',
   allowedFormats: 'jpg,jpeg,png,webp',
+  uploadType: 'upload',
+  overwrite: false,
   expiresAt: '2026-11-18T00:00:00.000Z',
 };
 
@@ -48,9 +51,10 @@ class FakeXhr {
   upload = { addEventListener: (name: string, listener: (event: ProgressEvent) => void) => this.uploadListeners.set(name, listener) };
   status = 0;
   responseText = '';
+  sentBody: unknown;
   listeners = new Map<string, (event: Event) => void>();
   open = vi.fn();
-  send = vi.fn();
+  send = vi.fn((body: unknown) => { this.sentBody = body; });
 
   addEventListener(name: string, listener: (event: Event) => void) {
     this.listeners.set(name, listener);
@@ -108,6 +112,11 @@ describe('ProductMediaManager', () => {
     await act(async () => request!.emit('load'));
     expect(await screen.findByText('Hoàn tất')).toBeTruthy();
     expect(apiMock.POST).toHaveBeenCalledTimes(2);
+    if (!(request!.sentBody instanceof FormData)) throw new Error('Expected upload request body to be FormData.');
+    expect(request!.sentBody.get('asset_folder')).toBe(uploadIntent.assetFolder);
+    expect(request!.sentBody.get('public_id')).toBe(uploadIntent.publicId);
+    expect(request!.sentBody.get('type')).toBe(uploadIntent.uploadType);
+    expect(request!.sentBody.get('overwrite')).toBe(String(uploadIntent.overwrite));
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:product-image-preview');
   });
 

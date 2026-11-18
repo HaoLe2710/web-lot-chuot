@@ -11,6 +11,7 @@ export interface StorageUploadInput {
 export interface StorageAsset {
   provider: string;
   storageKey: string;
+  assetFolder?: string;
   resourceType: StorageResourceType;
   contentType: string;
   byteSize: number;
@@ -26,15 +27,21 @@ export interface DirectUploadAuthorization {
   uploadUrl: string;
   timestamp: number;
   signature: string;
+  assetFolder: string;
   publicId: string;
   allowedFormats: string;
+  uploadType: 'upload' | 'authenticated';
+  overwrite: false;
 }
 
 export type ProductImageRendition = 'display' | 'thumbnail';
 
 export interface DirectUploadInput {
   storageKey: string;
+  assetFolder: string;
+  visibility: StorageVisibility;
   allowedFormats: string;
+  overwrite: false;
 }
 
 export interface StoragePort {

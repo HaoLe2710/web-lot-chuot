@@ -1,0 +1,45 @@
+{
+  "version": 1,
+  "prefixTemplate": "pod-commerce/{namespace}",
+  "timeZone": "Asia/Ho_Chi_Minh",
+  "overwrite": false,
+  "purposes": {
+    "designed": {
+      "folderTemplate": "designed/products/{productId}",
+      "fileNaming": {
+        "singleImage": "{mediaId}",
+        "multipleImages": "{mediaId}_{sequence:2}"
+      },
+      "visibility": "public"
+    },
+    "custom": {
+      "folderTemplate": "custom/{MMDDYYYY}",
+      "fileNaming": {
+        "singleImage": "{orderCode}",
+        "multipleImages": "{orderCode}_{sequence:2}"
+      },
+      "visibility": "authenticated"
+    },
+    "blog": {
+      "folderTemplate": "blog/{postId}",
+      "fileNaming": {
+        "singleImage": "{mediaId}",
+        "multipleImages": "{mediaId}_{sequence:2}"
+      },
+      "visibility": "public"
+    },
+    "web-content": {
+      "folderTemplate": "web-content/{section}",
+      "fileNaming": {
+        "singleImage": "{mediaId}",
+        "multipleImages": "{mediaId}_{sequence:2}"
+      },
+      "visibility": "public"
+    }
+  },
+  "legacy": {
+    "designedProductFolderTemplate": "pod-commerce/{namespace}/product-media/{productId}",
+    "designedProductStorageKeyTemplate": "pod-commerce/{namespace}/product-media/{productId}/product/{mediaId}",
+    "designedVariantStorageKeyTemplate": "pod-commerce/{namespace}/product-media/{productId}/variant/{variantId}/{mediaId}"
+  }
+}

@@ -6865,8 +6865,12 @@ export interface operations {
                             apiKey: string;
                             timestamp: number;
                             signature: string;
+                            assetFolder: string;
                             publicId: string;
                             allowedFormats: string;
+                            uploadType: "upload" | "authenticated";
+                            /** @enum {boolean} */
+                            overwrite: false;
                             /** Format: date-time */
                             expiresAt: string;
                         };

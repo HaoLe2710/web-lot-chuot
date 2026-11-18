@@ -47,7 +47,7 @@ COPY --from=backend-build --chown=node:node /workspace/backend/dist/src ./backen
 COPY --from=backend-build --chown=node:node /workspace/backend/dist/core ./backend/dist/core
 COPY --from=backend-build --chown=node:node /workspace/backend/dist/ecommerce ./backend/dist/ecommerce
 COPY --from=backend-build --chown=node:node /workspace/backend/dist/identity ./backend/dist/identity
-COPY --from=backend-build --chown=node:node /workspace/backend/dist/media-storage ./backend/dist/media-storage
+COPY --from=backend-build --chown=node:node /workspace/backend/dist/config ./backend/dist/config
 
 USER node
 WORKDIR /app/backend

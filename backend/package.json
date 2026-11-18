@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/main.ts",
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/copy-media-paths.mjs",
     "start": "node dist/src/main.js",
     "start:worker": "node dist/src/worker.js",
     "lint": "eslint .",

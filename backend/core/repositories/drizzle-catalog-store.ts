@@ -7,9 +7,11 @@ import {
   exists,
   ilike,
   inArray,
+  isNull,
   like,
   max,
   min,
+  or,
   sql,
   type SQL,
 } from 'drizzle-orm';
@@ -30,6 +32,7 @@ import type {
   CatalogPageQuery,
   CatalogStore,
   CatalogUnitOfWork,
+  MediaAssetRow,
   NewMediaAsset,
   Page,
   ProductCategoryAssignment,
@@ -48,14 +51,6 @@ function pageOffset(query: CatalogPageQuery): number {
 
 function escapeLike(value: string): string {
   return value.replace(/[\\%_]/g, '\\$&');
-}
-
-function pendingVariantId(storageKey: string, prefix: string, mediaId: string): string | null | undefined {
-  if (!storageKey.startsWith(prefix)) return undefined;
-  const parts = storageKey.slice(prefix.length).split('/');
-  if (parts[0] === 'product' && parts.length === 2 && parts[1] === mediaId) return null;
-  if (parts[0] === 'variant' && parts.length === 3 && parts[1] && parts[2] === mediaId) return parts[1];
-  return undefined;
 }
 
 function activeFilter(query: CatalogPageQuery, field: typeof productTypes.isActive | typeof productMetadata.isActive): SQL | undefined {
@@ -479,8 +474,7 @@ class DrizzleCatalogStore implements CatalogStore {
     return row ?? null;
   }
 
-  async countProductMedia(id: string, namespace: string): Promise<number> {
-    const prefix = `pod-commerce/${namespace}/product-media/${id}/`;
+  async countProductMedia(id: string, legacyStorageKeyPrefix: string): Promise<number> {
     const [references, pending] = await Promise.all([
       this.db.selectDistinct({ mediaId: productMedia.mediaId })
       .from(productMedia)
@@ -489,7 +483,10 @@ class DrizzleCatalogStore implements CatalogStore {
         eq(mediaAssets.provider, 'cloudinary'),
         eq(mediaAssets.kind, 'PRODUCT'),
         eq(mediaAssets.status, 'UPLOADING'),
-        like(mediaAssets.storageKey, `${escapeLike(prefix)}%`),
+        or(
+          eq(mediaAssets.targetProductId, id),
+          and(isNull(mediaAssets.targetProductId), like(mediaAssets.storageKey, `${escapeLike(legacyStorageKeyPrefix)}%`)),
+        ),
       )),
     ]);
     return new Set([
@@ -498,34 +495,17 @@ class DrizzleCatalogStore implements CatalogStore {
     ]).size;
   }
 
-  async listPendingProductMedia(id: string, namespace: string): Promise<CatalogMediaEntry[]> {
-    const prefix = `pod-commerce/${namespace}/product-media/${id}/`;
+  async listPendingProductMedia(id: string, legacyStorageKeyPrefix: string): Promise<MediaAssetRow[]> {
     const rows = await this.db.select().from(mediaAssets).where(and(
       eq(mediaAssets.provider, 'cloudinary'),
       eq(mediaAssets.kind, 'PRODUCT'),
       eq(mediaAssets.status, 'UPLOADING'),
-      like(mediaAssets.storageKey, `${escapeLike(prefix)}%`),
+      or(
+        eq(mediaAssets.targetProductId, id),
+        and(isNull(mediaAssets.targetProductId), like(mediaAssets.storageKey, `${escapeLike(legacyStorageKeyPrefix)}%`)),
+      ),
     )).orderBy(asc(mediaAssets.createdAt), asc(mediaAssets.id));
-    return rows.flatMap((asset) => {
-      const variantId = pendingVariantId(asset.storageKey, prefix, asset.id);
-      if (variantId === undefined) return [];
-      return [{
-        id: asset.id,
-        variantId,
-        mimeType: asset.mimeType,
-        widthPx: asset.widthPx,
-        heightPx: asset.heightPx,
-        sortOrder: 0,
-        isPrimary: false,
-        storageKey: asset.storageKey,
-        provider: asset.provider,
-        visibility: asset.visibility,
-        status: asset.status,
-        byteSize: asset.byteSize,
-        ownerUserId: asset.ownerUserId,
-        createdAt: asset.createdAt,
-      }];
-    });
+    return rows;
   }
 
   async getMediaAsset(id: string) {

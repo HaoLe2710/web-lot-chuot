@@ -34,7 +34,19 @@ export interface CatalogMediaEntry {
 }
 
 export type NewMediaAsset = Pick<MediaAssetRow,
-  'id' | 'provider' | 'storageKey' | 'kind' | 'visibility' | 'status' | 'mimeType' | 'byteSize' | 'ownerUserId'
+  | 'id'
+  | 'provider'
+  | 'storageKey'
+  | 'assetFolder'
+  | 'mediaPurpose'
+  | 'targetProductId'
+  | 'targetVariantId'
+  | 'kind'
+  | 'visibility'
+  | 'status'
+  | 'mimeType'
+  | 'byteSize'
+  | 'ownerUserId'
 >;
 
 export interface ReadyMediaMetadata {
@@ -121,8 +133,8 @@ export interface CatalogStore {
     variantMedia: CatalogMediaEntry[];
   } | null>;
   lockProductMedia(id: string): Promise<ProductRow | null>;
-  countProductMedia(id: string, namespace: string): Promise<number>;
-  listPendingProductMedia(id: string, namespace: string): Promise<CatalogMediaEntry[]>;
+  countProductMedia(id: string, legacyStorageKeyPrefix: string): Promise<number>;
+  listPendingProductMedia(id: string, legacyStorageKeyPrefix: string): Promise<MediaAssetRow[]>;
   getMediaAsset(id: string): Promise<MediaAssetRow | null>;
   createMediaAsset(input: NewMediaAsset): Promise<MediaAssetRow>;
   getProductMedia(productId: string, variantId?: string | null): Promise<CatalogMediaEntry[]>;

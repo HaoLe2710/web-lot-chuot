@@ -152,8 +152,10 @@ export async function runApiStartup(
       const catalogStore = createDrizzleCatalogStore(database.db);
       identityStore = createDrizzleIdentityStore(database.db);
       const { ProductMediaService } = await import('../ecommerce/catalog/product-media-service.js');
+      const { MediaPathResolver } = await import('../core/shared/media-path-resolver.js');
       productMedia = new ProductMediaService(
         catalogStore,
+        new MediaPathResolver(config.mediaPathConfiguration),
         storage,
         config.productMediaMaxPerProduct,
         undefined,

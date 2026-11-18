@@ -20034,8 +20034,11 @@
                         "apiKey",
                         "timestamp",
                         "signature",
+                        "assetFolder",
                         "publicId",
                         "allowedFormats",
+                        "uploadType",
+                        "overwrite",
                         "expiresAt"
                       ],
                       "properties": {
@@ -20060,11 +20063,36 @@
                         "signature": {
                           "type": "string"
                         },
+                        "assetFolder": {
+                          "type": "string"
+                        },
                         "publicId": {
                           "type": "string"
                         },
                         "allowedFormats": {
                           "type": "string"
+                        },
+                        "uploadType": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "upload"
+                              ]
+                            },
+                            {
+                              "type": "string",
+                              "enum": [
+                                "authenticated"
+                              ]
+                            }
+                          ]
+                        },
+                        "overwrite": {
+                          "type": "boolean",
+                          "enum": [
+                            false
+                          ]
                         },
                         "expiresAt": {
                           "format": "date-time",

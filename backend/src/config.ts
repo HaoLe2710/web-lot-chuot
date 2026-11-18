@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { parseMediaPathConfiguration, type MediaPathConfiguration } from '../core/shared/media-path-resolver.js';
+
 export type NodeEnvironment = 'development' | 'test' | 'production';
 
 export interface CloudinaryConfig {
@@ -21,6 +24,7 @@ export interface AppConfig {
   pgPoolMax: number;
   productMediaMaxPerProduct: number;
   productMediaNamespace: string;
+  mediaPathConfiguration: MediaPathConfiguration;
   authJwtSecret?: string;
   cloudinary?: CloudinaryConfig;
 }
@@ -42,7 +46,8 @@ export type AppConfigurationErrorCode =
   | 'CLOUDINARY_CLOUD_NAME_INVALID'
   | 'PRODUCT_MEDIA_MAX_PER_PRODUCT_INVALID'
   | 'PRODUCT_MEDIA_NAMESPACE_INVALID'
-  | 'PRODUCT_MEDIA_NAMESPACE_REQUIRED';
+  | 'PRODUCT_MEDIA_NAMESPACE_REQUIRED'
+  | 'MEDIA_PATH_CONFIG_INVALID';
 
 export class AppConfigurationError extends Error {
   constructor(
@@ -51,6 +56,18 @@ export class AppConfigurationError extends Error {
   ) {
     super(message);
     this.name = 'AppConfigurationError';
+  }
+}
+
+function readMediaPathConfiguration(): MediaPathConfiguration {
+  try {
+    const source = readFileSync(new URL('../config/media-paths.json', import.meta.url), 'utf8');
+    return parseMediaPathConfiguration(JSON.parse(source) as unknown);
+  } catch {
+    throw new AppConfigurationError(
+      'MEDIA_PATH_CONFIG_INVALID',
+      'backend/config/media-paths.json is missing or invalid.',
+    );
   }
 }
 
@@ -201,6 +218,7 @@ function readCloudinary(env: NodeJS.ProcessEnv): CloudinaryConfig | undefined {
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
+  const mediaPathConfiguration = readMediaPathConfiguration();
   const nodeEnv = env.NODE_ENV ?? 'development';
   if (nodeEnv !== 'development' && nodeEnv !== 'test' && nodeEnv !== 'production') {
     throw new AppConfigurationError('NODE_ENV_INVALID', 'NODE_ENV must be development, test, or production.');
@@ -243,6 +261,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     pgPoolMax: readPoolMax(env.PG_POOL_MAX),
     productMediaMaxPerProduct: readProductMediaLimit(env.PRODUCT_MEDIA_MAX_PER_PRODUCT),
     productMediaNamespace,
+    mediaPathConfiguration,
     ...(databaseUrl ? { databaseUrl } : {}),
     ...(queueDatabaseUrl ? { queueDatabaseUrl } : {}),
     ...(authJwtSecret ? { authJwtSecret } : {}),

@@ -8,6 +8,7 @@ import { isJsonObject } from '../core/database/schema/shared.js';
 import {
   applicationTables,
   inventoryItems,
+  mediaAssets,
   orderItems,
   productMedia,
   productVariants,
@@ -92,8 +93,23 @@ describe('Drizzle schema and generated migration', () => {
         /^[a-z][a-z0-9_]*$/.test(name),
       ),
     ).toBe(true);
-    expect(tableConfigs.reduce((count, config) => count + config.foreignKeys.length, 0)).toBe(45);
-    expect(tableConfigs.reduce((count, config) => count + config.checks.length, 0)).toBe(42);
+    expect(tableConfigs.reduce((count, config) => count + config.foreignKeys.length, 0)).toBe(47);
+    expect(tableConfigs.reduce((count, config) => count + config.checks.length, 0)).toBe(44);
+  });
+
+  it('stores media purpose, provider folder and Product/Variant upload targets independently of storage_key', () => {
+    const config = getTableConfig(mediaAssets);
+    expect(config.columns.map((column) => column.name)).toEqual(expect.arrayContaining([
+      'storage_key', 'asset_folder', 'media_purpose', 'target_product_id', 'target_variant_id',
+    ]));
+    expect(config.foreignKeys.map((foreignKey) => foreignKey.getName())).toEqual(expect.arrayContaining([
+      'media_assets_target_product_id_products_id_fk',
+      'media_assets_target_variant_id_product_variants_id_fk',
+    ]));
+    expect(config.checks.map((constraint) => constraint.name)).toEqual(expect.arrayContaining([
+      'media_assets_target_variant_product_ck',
+      'media_assets_designed_target_ck',
+    ]));
   });
 
   it('uses a real composite foreign key to keep variant media within the same Product', () => {
@@ -144,11 +160,22 @@ describe('Drizzle schema and generated migration', () => {
     const migrationFiles = readdirSync(migrationDirectory)
       .filter((file) => /^\d+.*\.sql$/.test(file))
       .sort();
-    expect(migrationFiles).toHaveLength(1);
+    expect(migrationFiles).toHaveLength(2);
 
     const sql = migrationFiles
       .map((file) => readFileSync(`${migrationDirectory}/${file}`, 'utf8'))
       .join('\n');
+    const mediaPathMigration = readFileSync(
+      `${migrationDirectory}/0001_media_path_configuration.sql`,
+      'utf8',
+    );
+    expect(mediaPathMigration).toMatch(/ADD COLUMN "asset_folder" text/i);
+    expect(mediaPathMigration).toMatch(/ADD COLUMN "target_product_id" varchar\(32\)/i);
+    expect(mediaPathMigration).toMatch(/ADD COLUMN "target_variant_id" varchar\(32\)/i);
+    expect(mediaPathMigration).toMatch(/FOREIGN KEY .* NOT VALID/i);
+    expect(mediaPathMigration).not.toMatch(
+      /^\s*(?:DROP|TRUNCATE|DELETE\s+FROM|UPDATE\s+\S+\s+SET)\b/im,
+    );
     const createdTables = [...sql.matchAll(/^CREATE TABLE "([^"]+)"/gim)].map((match) => match[1]);
     expect(createdTables.sort()).toEqual(expectedTables);
     expect(sql).not.toMatch(/\bDROP\s+(?:TABLE|INDEX|SCHEMA)\b/i);

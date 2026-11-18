@@ -51,6 +51,14 @@ export const mediaAssets = pgTable(
     id: entityId(),
     provider: varchar('provider', { length: 32 }).notNull(),
     storageKey: text('storage_key').notNull(),
+    assetFolder: text('asset_folder'),
+    mediaPurpose: varchar('media_purpose', { length: 32 }),
+    targetProductId: varchar('target_product_id', { length: 32 }).references((): AnyPgColumn => products.id, {
+      onDelete: 'restrict',
+    }),
+    targetVariantId: varchar('target_variant_id', { length: 32 }).references((): AnyPgColumn => productVariants.id, {
+      onDelete: 'restrict',
+    }),
     kind: varchar('kind', { length: 32 }).notNull(),
     visibility: varchar('visibility', { length: 16 }).notNull(),
     status: varchar('status', { length: 20 }).notNull(),
@@ -72,6 +80,8 @@ export const mediaAssets = pgTable(
     check('media_assets_byte_size_ck', sql`${table.byteSize} >= 0`),
     check('media_assets_width_ck', sql`${table.widthPx} IS NULL OR ${table.widthPx} > 0`),
     check('media_assets_height_ck', sql`${table.heightPx} IS NULL OR ${table.heightPx} > 0`),
+    check('media_assets_target_variant_product_ck', sql`${table.targetVariantId} IS NULL OR ${table.targetProductId} IS NOT NULL`),
+    check('media_assets_designed_target_ck', sql`${table.mediaPurpose} IS DISTINCT FROM 'designed' OR ${table.targetProductId} IS NOT NULL`),
     check(
       'media_assets_kind_ck',
       sql`${table.kind} IN ('PRODUCT', 'UPLOAD', 'PREVIEW', 'ARTWORK', 'PRINT_OUTPUT')`,

@@ -4,6 +4,7 @@ import type { StorageAsset, StoragePort } from '../core/contracts/storage.js';
 import type { CatalogMediaEntry, CatalogStore, CatalogUnitOfWork, MediaAssetRow, NewMediaAsset, ProductRow, ProductVariantRow } from '../core/repositories/catalog-store.js';
 import type { IdentityService } from '../identity/identity-service.js';
 import { DomainError } from '../core/shared/domain-error.js';
+import { MediaPathResolver } from '../core/shared/media-path-resolver.js';
 import { ProductMediaService, PRODUCT_MEDIA_MAX_FILE_BYTES, PRODUCT_MEDIA_UPLOAD_TTL_MS } from '../ecommerce/catalog/product-media-service.js';
 import { ProductCatalogService } from '../ecommerce/catalog/product-service.js';
 import { createCloudinaryStorage } from '../core/infrastructure/storage/cloudinary-storage.js';
@@ -13,6 +14,7 @@ import { loadConfig } from '../src/config.js';
 const productId = 'prd_media_test';
 const variantId = 'var_media_test';
 const ownerUserId = 'usr_media_test';
+const mediaPaths = new MediaPathResolver(loadConfig({ NODE_ENV: 'test' }).mediaPathConfiguration);
 
 interface MediaReference {
   productId: string;
@@ -56,32 +58,17 @@ function fakeStore() {
       });
   }
 
-  function pendingEntries(id: string, namespace: string): CatalogMediaEntry[] {
-    const prefix = `pod-commerce/${namespace}/product-media/${id}/`;
-    return [...assets.values()].flatMap((asset) => {
-      if (asset.status !== 'UPLOADING' || asset.provider !== 'cloudinary' || asset.kind !== 'PRODUCT' || !asset.storageKey.startsWith(prefix)) return [];
-      const parts = asset.storageKey.slice(prefix.length).split('/');
-      const variant = parts[0] === 'product' && parts.length === 2 && parts[1] === asset.id
-        ? null
-        : parts[0] === 'variant' && parts.length === 3 && parts[2] === asset.id ? parts[1] ?? null : undefined;
-      if (variant === undefined) return [];
-      return [{
-        id: asset.id,
-        variantId: variant,
-        mimeType: asset.mimeType,
-        widthPx: asset.widthPx,
-        heightPx: asset.heightPx,
-        sortOrder: 0,
-        isPrimary: false,
-        storageKey: asset.storageKey,
-        provider: asset.provider,
-        visibility: asset.visibility,
-        status: asset.status,
-        byteSize: asset.byteSize,
-        ownerUserId: asset.ownerUserId,
-        createdAt: asset.createdAt,
-      }];
-    });
+  function pendingAssets(id: string, legacyStorageKeyPrefix: string): MediaAssetRow[] {
+    return [...assets.values()].filter((asset) =>
+      asset.status === 'UPLOADING' &&
+      asset.provider === 'cloudinary' &&
+      asset.kind === 'PRODUCT' &&
+      (
+        (asset.mediaPurpose === 'designed' && asset.targetProductId === id) ||
+        (asset.mediaPurpose === null && asset.targetProductId === null && asset.targetVariantId === null &&
+          asset.assetFolder === null && asset.storageKey.startsWith(legacyStorageKeyPrefix))
+      ),
+    );
   }
 
   const methods = {
@@ -89,11 +76,11 @@ function fakeStore() {
     getProduct: vi.fn(async (id: string) => id === productId ? product : null),
     lockProductMedia: vi.fn(async (id: string) => id === productId ? product : null),
     getVariant: vi.fn(async (pId: string, vId: string) => pId === productId && vId === variantId ? variant : null),
-    countProductMedia: vi.fn(async (id: string, namespace: string) => new Set([
+    countProductMedia: vi.fn(async (id: string, legacyStorageKeyPrefix: string) => new Set([
       ...references.filter((row) => row.productId === id).map((row) => row.mediaId),
-      ...pendingEntries(id, namespace).map((row) => row.id),
+      ...pendingAssets(id, legacyStorageKeyPrefix).map((row) => row.id),
     ]).size),
-    listPendingProductMedia: vi.fn(async (id: string, namespace: string) => pendingEntries(id, namespace)),
+    listPendingProductMedia: vi.fn(async (id: string, legacyStorageKeyPrefix: string) => pendingAssets(id, legacyStorageKeyPrefix)),
     getMediaAsset: vi.fn(async (id: string) => assets.get(id) ?? null),
     createMediaAsset: vi.fn(async (input: NewMediaAsset) => {
       const row = {
@@ -139,7 +126,17 @@ function fakeStore() {
   return { store: methods as unknown as CatalogUnitOfWork, assets, references: () => references };
 }
 
+function mediaService(
+  store: CatalogUnitOfWork,
+  storage?: StoragePort,
+  maxPerProduct = 20,
+  now: () => Date = () => new Date(),
+): ProductMediaService {
+  return new ProductMediaService(store, mediaPaths, storage, maxPerProduct, now, 'dev');
+}
+
 function fakeStorage() {
+  const foldersByStorageKey = new Map<string, string>();
   let metadata: StorageAsset = {
     provider: 'cloudinary',
     storageKey: '',
@@ -153,18 +150,31 @@ function fakeStorage() {
   };
   const storage: StoragePort = {
     upload: vi.fn(),
-    getMetadata: vi.fn(async (storageKey: string) => ({ ...metadata, storageKey })),
+    getMetadata: vi.fn(async (storageKey: string) => {
+      const assetFolder = foldersByStorageKey.get(storageKey);
+      return {
+        ...metadata,
+        storageKey,
+        ...(metadata.assetFolder === undefined && assetFolder !== undefined ? { assetFolder } : {}),
+      };
+    }),
     delete: vi.fn(),
     getAccessUrl: vi.fn(() => 'https://res.cloudinary.com/test/image/upload/sample.jpg'),
-    createDirectUpload: vi.fn(({ storageKey }) => ({
-      cloudName: 'test-cloud',
-      apiKey: 'public-api-key',
-      uploadUrl: 'https://api.cloudinary.com/v1_1/test-cloud/image/upload',
-      timestamp: Math.floor(Date.now() / 1000),
-      signature: 'short-lived-signature',
-      publicId: storageKey,
-      allowedFormats: 'jpg,jpeg,png,webp',
-    })),
+    createDirectUpload: vi.fn(({ storageKey, assetFolder, visibility }) => {
+      foldersByStorageKey.set(storageKey, assetFolder);
+      return {
+        cloudName: 'test-cloud',
+        apiKey: 'public-api-key',
+        uploadUrl: 'https://api.cloudinary.com/v1_1/test-cloud/image/upload',
+        timestamp: Math.floor(Date.now() / 1000),
+        signature: 'short-lived-signature',
+        assetFolder,
+        publicId: storageKey,
+        allowedFormats: 'jpg,jpeg,png,webp',
+        uploadType: visibility === 'private' ? 'authenticated' as const : 'upload' as const,
+        overwrite: false as const,
+      };
+    }),
     getProductImageUrl: vi.fn((storageKey: string, rendition: string) => `https://res.cloudinary.com/test/image/upload/${rendition}/${storageKey}.jpg`),
   };
   return { storage, setMetadata: (value: StorageAsset) => { metadata = value; } };
@@ -185,16 +195,20 @@ function identity(): IdentityService {
 }
 
 describe('product media management', () => {
-  it('signs only the fixed image upload parameters and generates fixed delivery renditions', () => {
+  it('signs every fixed upload parameter and sends Dynamic Folder and public ID separately', () => {
     const secret = 'cloudinary-test-secret-only';
     const storage = createCloudinaryStorage({ cloudName: 'test-cloud', apiKey: '123456789', apiSecret: secret });
-    const storageKey = `pod-commerce/dev/product-media/${productId}/med_123456789ABCDEFGH`;
-    const intent = storage.createDirectUpload({ storageKey, allowedFormats: 'jpg,jpeg,png,webp' });
-    const canonical = `allowed_formats=jpg,jpeg,png,webp&overwrite=false&public_id=${storageKey}&timestamp=${intent.timestamp}${secret}`;
+    const assetFolder = `pod-commerce/dev/designed/products/${productId}`;
+    const storageKey = `${assetFolder}/med_123456789ABCDEFGH`;
+    const intent = storage.createDirectUpload({ storageKey, assetFolder, visibility: 'public', allowedFormats: 'jpg,jpeg,png,webp', overwrite: false });
+    const canonical = `allowed_formats=jpg,jpeg,png,webp&asset_folder=${assetFolder}&overwrite=false&public_id=${storageKey}&timestamp=${intent.timestamp}&type=upload${secret}`;
     const expected = createHash('sha1').update(canonical).digest('hex');
     expect(intent.signature).toBe(expected);
     expect(intent.uploadUrl).toBe('https://api.cloudinary.com/v1_1/test-cloud/image/upload');
+    expect(intent.assetFolder).toBe(assetFolder);
     expect(intent.publicId).toBe(storageKey);
+    expect(intent.uploadType).toBe('upload');
+    expect(intent.overwrite).toBe(false);
     expect(storage.getProductImageUrl(storageKey, 'thumbnail')).toContain('c_fill');
     expect(storage.getProductImageUrl(storageKey, 'display')).toContain('c_limit');
   });
@@ -202,11 +216,18 @@ describe('product media management', () => {
   it('creates a constrained signed intent and finalizes only provider-verified image metadata', async () => {
     const fake = fakeStore();
     const provider = fakeStorage();
-    const media = new ProductMediaService(fake.store, provider.storage);
-    const intent = await media.createUploadIntent({ productId, variantId: variantId, ownerUserId, mimeType: 'image/jpeg', byteSize: 1024 });
-    expect(intent.publicId).toBe(`pod-commerce/dev/product-media/${productId}/variant/${variantId}/${intent.mediaId}`);
+    const media = mediaService(fake.store, provider.storage);
+    const intent = await media.createUploadIntent({ productId, variantId, ownerUserId, mimeType: 'image/jpeg', byteSize: 1024 });
+    expect(intent.assetFolder).toBe(`pod-commerce/dev/designed/products/${productId}`);
+    expect(intent.publicId).toBe(`${intent.assetFolder}/${intent.mediaId}`);
     expect(intent.allowedFormats).toBe('jpg,jpeg,png,webp');
     expect(intent.signature).toBe('short-lived-signature');
+    expect(fake.assets.get(intent.mediaId)).toMatchObject({
+      mediaPurpose: 'designed',
+      targetProductId: productId,
+      targetVariantId: variantId,
+      assetFolder: intent.assetFolder,
+    });
     expect(fake.references()).toHaveLength(0);
     await expect(media.list(productId)).resolves.toMatchObject([{ id: intent.mediaId, status: 'UPLOADING', variantId }]);
 
@@ -219,10 +240,48 @@ describe('product media management', () => {
     expect(provider.storage.getMetadata).toHaveBeenCalledWith(intent.publicId, 'public');
   });
 
+  it('finishes an in-flight legacy intent without moving its Cloudinary key or losing its Variant', async () => {
+    const fake = fakeStore();
+    const provider = fakeStorage();
+    const mediaId = 'med_legacy_upload';
+    const storageKey = `pod-commerce/dev/product-media/${productId}/variant/${variantId}/${mediaId}`;
+    fake.assets.set(mediaId, {
+      id: mediaId,
+      provider: 'cloudinary',
+      storageKey,
+      assetFolder: null,
+      mediaPurpose: null,
+      targetProductId: null,
+      targetVariantId: null,
+      kind: 'PRODUCT',
+      visibility: 'PUBLIC',
+      status: 'UPLOADING',
+      mimeType: 'image/jpeg',
+      byteSize: 128_000n,
+      widthPx: null,
+      heightPx: null,
+      ownerUserId,
+      sha256: null,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const changedConfiguration = structuredClone(loadConfig({ NODE_ENV: 'test' }).mediaPathConfiguration);
+    changedConfiguration.purposes.designed.folderTemplate = 'designed/v2/products/{productId}';
+    const changedPaths = new MediaPathResolver(changedConfiguration);
+    const media = new ProductMediaService(fake.store, changedPaths, provider.storage, 20, undefined, 'dev');
+
+    await expect(media.list(productId)).resolves.toMatchObject([{ id: mediaId, status: 'UPLOADING', variantId }]);
+    const ready = await media.completeUpload({ productId, mediaId, ownerUserId });
+    expect(ready).toMatchObject({ id: mediaId, status: 'READY', variantId });
+    expect(fake.assets.get(mediaId)?.storageKey).toBe(storageKey);
+    expect(fake.references()).toMatchObject([{ mediaId, variantId }]);
+    expect(provider.storage.getMetadata).toHaveBeenCalledWith(storageKey, 'public');
+  });
+
   it('does not attach pending uploads and counts them against the product gallery cap', async () => {
     const fake = fakeStore();
     const provider = fakeStorage();
-    const media = new ProductMediaService(fake.store, provider.storage, 1);
+    const media = mediaService(fake.store, provider.storage, 1);
     const pending = await media.createUploadIntent({ productId, variantId: null, ownerUserId, mimeType: 'image/jpeg', byteSize: 10 });
 
     expect(fake.references()).toHaveLength(0);
@@ -239,7 +298,7 @@ describe('product media management', () => {
   it('cancels only active intents and leaves the Cloudinary object untouched', async () => {
     const fake = fakeStore();
     const provider = fakeStorage();
-    const media = new ProductMediaService(fake.store, provider.storage);
+    const media = mediaService(fake.store, provider.storage);
     const intent = await media.createUploadIntent({ productId, variantId: null, ownerUserId, mimeType: 'image/jpeg', byteSize: 10 });
 
     await media.cancelUpload({ productId, mediaId: intent.mediaId, ownerUserId });
@@ -252,12 +311,12 @@ describe('product media management', () => {
 
   it('rejects missing provider configuration, invalid declared file constraints and foreign owners', async () => {
     const fake = fakeStore();
-    const noProvider = new ProductMediaService(fake.store);
+    const noProvider = mediaService(fake.store);
     await expect(noProvider.createUploadIntent({ productId, variantId: null, ownerUserId, mimeType: 'image/jpeg', byteSize: 2 }))
       .rejects.toMatchObject({ status: 503, code: 'MEDIA_PROVIDER_NOT_CONFIGURED' });
 
     const provider = fakeStorage();
-    const media = new ProductMediaService(fake.store, provider.storage);
+    const media = mediaService(fake.store, provider.storage);
     await expect(media.createUploadIntent({ productId, variantId: null, ownerUserId, mimeType: 'image/svg+xml', byteSize: 20 }))
       .rejects.toMatchObject({ status: 422, code: 'INVALID_PRODUCT_MEDIA_UPLOAD' });
     await expect(media.createUploadIntent({ productId, variantId: null, ownerUserId, mimeType: 'image/jpeg', byteSize: PRODUCT_MEDIA_MAX_FILE_BYTES + 1 }))
@@ -275,6 +334,13 @@ describe('product media management', () => {
     expect(loadConfig({ NODE_ENV: 'test', PRODUCT_MEDIA_MAX_PER_PRODUCT: '7' }).productMediaMaxPerProduct).toBe(7);
     expect(() => loadConfig({ NODE_ENV: 'test', PRODUCT_MEDIA_MAX_PER_PRODUCT: '0' })).toThrow('PRODUCT_MEDIA_MAX_PER_PRODUCT');
     expect(loadConfig({ NODE_ENV: 'test', PRODUCT_MEDIA_NAMESPACE: 'Stage-2' }).productMediaNamespace).toBe('stage-2');
+    expect(loadConfig({
+      NODE_ENV: 'production',
+      PRODUCT_MEDIA_NAMESPACE: 'dev',
+      CLOUDINARY_CLOUD_NAME: 'test-cloud',
+      CLOUDINARY_API_KEY: 'test-api-key',
+      CLOUDINARY_API_SECRET: 'test-api-secret',
+    }).productMediaNamespace).toBe('dev');
     expect(() => loadConfig({ NODE_ENV: 'test', PRODUCT_MEDIA_NAMESPACE: '../prod' })).toThrow('PRODUCT_MEDIA_NAMESPACE');
     expect(() => loadConfig({
       NODE_ENV: 'test',
@@ -287,7 +353,7 @@ describe('product media management', () => {
   it('rejects provider metadata tampering and removes failed upload reservations', async () => {
     const fake = fakeStore();
     const provider = fakeStorage();
-    const media = new ProductMediaService(fake.store, provider.storage);
+    const media = mediaService(fake.store, provider.storage);
     const intent = await media.createUploadIntent({ productId, variantId: null, ownerUserId, mimeType: 'image/jpeg', byteSize: 1024 });
     provider.setMetadata({
       provider: 'cloudinary', storageKey: intent.publicId, resourceType: 'video', contentType: 'video/mp4',
@@ -299,10 +365,34 @@ describe('product media management', () => {
     expect(fake.references()).toHaveLength(0);
   });
 
+  it('rejects an upload stored in a different Cloudinary Dynamic Folder than the signed intent', async () => {
+    const fake = fakeStore();
+    const provider = fakeStorage();
+    const media = mediaService(fake.store, provider.storage);
+    const intent = await media.createUploadIntent({ productId, variantId: null, ownerUserId, mimeType: 'image/jpeg', byteSize: 1024 });
+    provider.setMetadata({
+      provider: 'cloudinary',
+      storageKey: intent.publicId,
+      assetFolder: 'pod-commerce/dev/designed/products/another-product',
+      resourceType: 'image',
+      contentType: 'image/jpeg',
+      byteSize: 1024,
+      widthPx: 640,
+      heightPx: 480,
+      accessType: 'upload',
+      createdAt: new Date(),
+    });
+
+    await expect(media.completeUpload({ productId, mediaId: intent.mediaId, ownerUserId }))
+      .rejects.toMatchObject({ status: 422, code: 'INVALID_PRODUCT_MEDIA_UPLOAD' });
+    expect(fake.assets.get(intent.mediaId)?.status).toBe('FAILED');
+    expect(fake.references()).toHaveLength(0);
+  });
+
   it('enforces local intent expiry and maps provider failures without returning raw messages', async () => {
     const expiredStore = fakeStore();
     const expiredProvider = fakeStorage();
-    const expiredMedia = new ProductMediaService(expiredStore.store, expiredProvider.storage, 20, () => new Date(Date.now() + PRODUCT_MEDIA_UPLOAD_TTL_MS + 1));
+    const expiredMedia = mediaService(expiredStore.store, expiredProvider.storage, 20, () => new Date(Date.now() + PRODUCT_MEDIA_UPLOAD_TTL_MS + 1));
     const expiredIntent = await expiredMedia.createUploadIntent({ productId, variantId: null, ownerUserId, mimeType: 'image/jpeg', byteSize: 10 });
     await expect(expiredMedia.completeUpload({ productId, mediaId: expiredIntent.mediaId, ownerUserId }))
       .rejects.toMatchObject({ status: 410, code: 'MEDIA_UPLOAD_EXPIRED' });
@@ -311,7 +401,7 @@ describe('product media management', () => {
     const providerStore = fakeStore();
     const provider = fakeStorage();
     vi.mocked(provider.storage.getMetadata).mockRejectedValueOnce(Object.assign(new Error('secret-bearing provider response'), { http_code: 404 }));
-    const service = new ProductMediaService(providerStore.store, provider.storage);
+    const service = mediaService(providerStore.store, provider.storage);
     const intent = await service.createUploadIntent({ productId, variantId: null, ownerUserId, mimeType: 'image/jpeg', byteSize: 10 });
     const result = await service.completeUpload({ productId, mediaId: intent.mediaId, ownerUserId }).catch((error: unknown) => error);
     expect(result).toMatchObject({ status: 409, code: 'MEDIA_PROVIDER_ASSET_NOT_FOUND' });
@@ -321,7 +411,7 @@ describe('product media management', () => {
   it('keeps completion idempotent after a database write fails and supports ordered galleries', async () => {
     const fake = fakeStore();
     const provider = fakeStorage();
-    const media = new ProductMediaService(fake.store, provider.storage);
+    const media = mediaService(fake.store, provider.storage);
     const first = await media.createUploadIntent({ productId, variantId: null, ownerUserId, mimeType: 'image/jpeg', byteSize: 10 });
     vi.mocked(fake.store.updateMediaAssetReady).mockRejectedValueOnce(new Error('database failure with private details'));
     await expect(media.completeUpload({ productId, mediaId: first.mediaId, ownerUserId })).rejects.toThrow('database failure with private details');
@@ -391,6 +481,7 @@ describe('product media management', () => {
 
     const result = await catalog.getPublicBySlug(baseProduct.slug);
     expect(result.media.map((item) => item.id)).toEqual([publicBase.id]);
+    expect(result.media[0]?.url).toContain(publicBase.storageKey);
     expect(result.variants[0]?.media.map((item) => item.id)).toEqual([publicVariant.id]);
     expect(JSON.stringify(result)).not.toContain('storageKey');
   });
@@ -442,7 +533,7 @@ describe('product media management', () => {
   it('protects media routes and returns no signature to unauthenticated or read-only users', async () => {
     const fake = fakeStore();
     const provider = fakeStorage();
-    const media = new ProductMediaService(fake.store, provider.storage);
+    const media = mediaService(fake.store, provider.storage);
     const app = await buildApp({
       config: loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' }),
       identity: identity(),

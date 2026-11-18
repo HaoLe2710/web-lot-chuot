@@ -146,9 +146,11 @@ export function ProductMediaManager({
     form.append('api_key', intent.apiKey);
     form.append('timestamp', String(intent.timestamp));
     form.append('signature', intent.signature);
+    form.append('asset_folder', intent.assetFolder);
     form.append('public_id', intent.publicId);
     form.append('allowed_formats', intent.allowedFormats);
-    form.append('overwrite', 'false');
+    form.append('overwrite', String(intent.overwrite));
+    form.append('type', intent.uploadType);
     return new Promise((resolve, reject) => {
       const request = new XMLHttpRequest();
       request.open('POST', intent.uploadUrl);

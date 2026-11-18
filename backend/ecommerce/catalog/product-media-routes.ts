@@ -23,8 +23,11 @@ const UploadIntentSchema = Type.Object({
   apiKey: Type.String(),
   timestamp: Type.Integer(),
   signature: Type.String(),
+  assetFolder: Type.String(),
   publicId: Type.String(),
   allowedFormats: Type.String(),
+  uploadType: Type.Union([Type.Literal('upload'), Type.Literal('authenticated')]),
+  overwrite: Type.Literal(false),
   expiresAt: Type.String({ format: 'date-time' }),
 }, { additionalProperties: false });
 const MediaItemSchema = Type.Object({

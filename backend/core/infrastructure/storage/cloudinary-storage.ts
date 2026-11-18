@@ -36,6 +36,7 @@ export function createCloudinaryStorage(config: CloudinaryStorageConfig): Storag
     width?: number;
     height?: number;
     type?: string;
+    asset_folder?: string;
     created_at?: string;
   }): StorageAsset {
     const resourceType: StorageResourceType = response.resource_type === 'image' || response.resource_type === 'video' || response.resource_type === 'raw'
@@ -45,6 +46,7 @@ export function createCloudinaryStorage(config: CloudinaryStorageConfig): Storag
     return {
       provider: 'cloudinary',
       storageKey: response.public_id,
+      ...(response.asset_folder === undefined ? {} : { assetFolder: response.asset_folder }),
       resourceType,
       contentType: imageMimeType(response.format),
       byteSize: response.bytes,
@@ -57,11 +59,14 @@ export function createCloudinaryStorage(config: CloudinaryStorageConfig): Storag
 
   function directUpload(input: DirectUploadInput): DirectUploadAuthorization {
     const timestamp = Math.floor(Date.now() / 1000);
+    const uploadType = cloudinaryType(input.visibility);
     const parameters = {
       allowed_formats: input.allowedFormats,
-      overwrite: false,
+      asset_folder: input.assetFolder,
+      overwrite: input.overwrite,
       public_id: input.storageKey,
       timestamp,
+      type: uploadType,
     };
     return {
       cloudName: config.cloudName,
@@ -69,8 +74,11 @@ export function createCloudinaryStorage(config: CloudinaryStorageConfig): Storag
       uploadUrl: `https://api.cloudinary.com/v1_1/${encodeURIComponent(config.cloudName)}/image/upload`,
       timestamp,
       signature: cloudinary.utils.api_sign_request(parameters, config.apiSecret),
+      assetFolder: input.assetFolder,
       publicId: input.storageKey,
       allowedFormats: input.allowedFormats,
+      uploadType,
+      overwrite: input.overwrite,
     };
   }
 

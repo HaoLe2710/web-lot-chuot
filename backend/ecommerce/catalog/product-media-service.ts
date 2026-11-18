@@ -1,7 +1,8 @@
 import type { StorageAsset, StoragePort } from '../../core/contracts/storage.js';
 import { createEntityId } from '../../core/ids/entity-id.js';
-import type { CatalogMediaEntry, CatalogUnitOfWork, ReadyMediaMetadata } from '../../core/repositories/catalog-store.js';
+import type { CatalogMediaEntry, CatalogUnitOfWork, MediaAssetRow, ReadyMediaMetadata } from '../../core/repositories/catalog-store.js';
 import { DomainError } from '../../core/shared/domain-error.js';
+import type { MediaPathResolver } from '../../core/shared/media-path-resolver.js';
 
 export const PRODUCT_MEDIA_MAX_FILE_BYTES = 10 * 1024 * 1024;
 export const PRODUCT_MEDIA_MAX_PER_PRODUCT = 20;
@@ -36,28 +37,16 @@ export interface ProductMediaUploadIntent {
   apiKey: string;
   timestamp: number;
   signature: string;
+  assetFolder: string;
   publicId: string;
   allowedFormats: string;
+  uploadType: 'upload' | 'authenticated';
+  overwrite: false;
   expiresAt: string;
 }
 
 function isAllowedMimeType(value: string): boolean {
   return PRODUCT_MEDIA_ALLOWED_MIME_TYPES.some((mimeType) => mimeType === value.toLowerCase());
-}
-
-function expectedStorageKey(namespace: string, productId: string, variantId: string | null, mediaId: string): string {
-  return variantId === null
-    ? `pod-commerce/${namespace}/product-media/${productId}/product/${mediaId}`
-    : `pod-commerce/${namespace}/product-media/${productId}/variant/${variantId}/${mediaId}`;
-}
-
-function uploadVariantId(namespace: string, productId: string, mediaId: string, storageKey: string): string | null | undefined {
-  const prefix = `pod-commerce/${namespace}/product-media/${productId}/`;
-  if (!storageKey.startsWith(prefix)) return undefined;
-  const parts = storageKey.slice(prefix.length).split('/');
-  if (parts[0] === 'product' && parts.length === 2 && parts[1] === mediaId) return null;
-  if (parts[0] === 'variant' && parts.length === 3 && parts[1] && parts[2] === mediaId) return parts[1];
-  return undefined;
 }
 
 function safeProviderCode(error: unknown): number | undefined {
@@ -97,6 +86,7 @@ function mediaItem(entry: CatalogMediaEntry, storage: StoragePort | undefined): 
 export class ProductMediaService {
   constructor(
     private readonly store: CatalogUnitOfWork,
+    private readonly paths: MediaPathResolver,
     private readonly storage?: StoragePort,
     private readonly maxPerProduct = PRODUCT_MEDIA_MAX_PER_PRODUCT,
     private readonly now: () => Date = () => new Date(),
@@ -108,10 +98,28 @@ export class ProductMediaService {
     if (!product) throw new DomainError(404, 'PRODUCT_NOT_FOUND', 'Not Found', 'Product was not found.');
     const [entries, pending] = await Promise.all([
       this.store.listProductMedia(productId),
-      this.store.listPendingProductMedia(productId, this.namespace),
+      this.store.listPendingProductMedia(productId, this.legacyStorageKeyPrefix(productId)),
     ]);
     const byId = new Map(entries.map((entry) => [entry.id, entry]));
-    for (const entry of pending) {
+    for (const asset of pending) {
+      const target = this.uploadTarget(asset, productId);
+      if (!target) continue;
+      const entry: CatalogMediaEntry = {
+        id: asset.id,
+        variantId: target.variantId,
+        mimeType: asset.mimeType,
+        widthPx: asset.widthPx,
+        heightPx: asset.heightPx,
+        sortOrder: 0,
+        isPrimary: false,
+        storageKey: asset.storageKey,
+        provider: asset.provider,
+        visibility: asset.visibility,
+        status: asset.status,
+        byteSize: asset.byteSize,
+        ownerUserId: asset.ownerUserId,
+        createdAt: asset.createdAt,
+      };
       if (!byId.has(entry.id)) byId.set(entry.id, entry);
     }
     return [...byId.values()].map((entry) => mediaItem(entry, this.storage));
@@ -132,8 +140,20 @@ export class ProductMediaService {
     }
 
     const mediaId = createEntityId('med');
-    const storageKey = expectedStorageKey(this.namespace, input.productId, input.variantId, mediaId);
-    const authorization = this.storage.createDirectUpload({ storageKey, allowedFormats });
+    const resolvedPath = this.paths.resolve({
+      purpose: 'designed',
+      namespace: this.namespace,
+      productId: input.productId,
+      mediaId,
+    });
+    const visibility = resolvedPath.visibility === 'public' ? 'public' : 'private';
+    const authorization = this.storage.createDirectUpload({
+      storageKey: resolvedPath.storageKey,
+      assetFolder: resolvedPath.assetFolder,
+      visibility,
+      allowedFormats,
+      overwrite: resolvedPath.overwrite,
+    });
     const intent = await this.store.transaction(async (transaction) => {
       const product = await transaction.lockProductMedia(input.productId);
       if (!product) throw new DomainError(404, 'PRODUCT_NOT_FOUND', 'Not Found', 'Product was not found.');
@@ -143,15 +163,19 @@ export class ProductMediaService {
       if (input.variantId && !await transaction.getVariant(input.productId, input.variantId)) {
         throw new DomainError(404, 'PRODUCT_VARIANT_NOT_FOUND', 'Not Found', 'Product variant was not found.');
       }
-      if (await transaction.countProductMedia(input.productId, this.namespace) >= this.maxPerProduct) {
+      if (await transaction.countProductMedia(input.productId, this.legacyStorageKeyPrefix(input.productId)) >= this.maxPerProduct) {
         throw new DomainError(409, 'PRODUCT_MEDIA_LIMIT_REACHED', 'Conflict', `A product can have at most ${this.maxPerProduct} images.`);
       }
       const row = await transaction.createMediaAsset({
         id: mediaId,
         provider: 'cloudinary',
-        storageKey,
+        storageKey: resolvedPath.storageKey,
+        assetFolder: resolvedPath.assetFolder,
+        mediaPurpose: resolvedPath.purpose,
+        targetProductId: input.productId,
+        targetVariantId: input.variantId,
         kind: 'PRODUCT',
-        visibility: 'PUBLIC',
+        visibility: visibility === 'public' ? 'PUBLIC' : 'PRIVATE',
         status: 'UPLOADING',
         mimeType: input.mimeType.toLowerCase(),
         byteSize: BigInt(input.byteSize),
@@ -167,8 +191,11 @@ export class ProductMediaService {
       apiKey: authorization.apiKey,
       timestamp: authorization.timestamp,
       signature: authorization.signature,
+      assetFolder: authorization.assetFolder,
       publicId: authorization.publicId,
       allowedFormats: authorization.allowedFormats,
+      uploadType: authorization.uploadType,
+      overwrite: authorization.overwrite,
       expiresAt: new Date(intent.createdAt.getTime() + PRODUCT_MEDIA_UPLOAD_TTL_MS).toISOString(),
     };
   }
@@ -178,10 +205,11 @@ export class ProductMediaService {
     if (!initial || initial.kind !== 'PRODUCT' || initial.provider !== 'cloudinary' || initial.ownerUserId !== input.ownerUserId) {
       throw new DomainError(404, 'MEDIA_UPLOAD_NOT_FOUND', 'Not Found', 'The upload request was not found.');
     }
-    const variantId = uploadVariantId(this.namespace, input.productId, input.mediaId, initial.storageKey);
-    if (variantId === undefined) {
+    const target = this.uploadTarget(initial, input.productId);
+    if (!target) {
       throw new DomainError(404, 'MEDIA_UPLOAD_NOT_FOUND', 'Not Found', 'The upload request was not found.');
     }
+    const variantId = target.variantId;
     if (initial.status === 'READY') {
       const existing = (await this.store.listProductMedia(input.productId)).find((entry) => entry.id === input.mediaId);
       if (existing) return mediaItem(existing, this.storage);
@@ -219,6 +247,7 @@ export class ProductMediaService {
       cloudCreatedAt <= this.now().getTime() + 60_000;
     if (
       asset.storageKey !== initial.storageKey ||
+      (initial.assetFolder !== null && asset.assetFolder !== initial.assetFolder) ||
       asset.provider !== 'cloudinary' ||
       asset.resourceType !== 'image' ||
       asset.accessType !== 'upload' ||
@@ -265,7 +294,7 @@ export class ProductMediaService {
 
   async cancelUpload(input: { productId: string; mediaId: string; ownerUserId: string }): Promise<void> {
     const asset = await this.store.getMediaAsset(input.mediaId);
-    if (!asset || asset.ownerUserId !== input.ownerUserId || uploadVariantId(this.namespace, input.productId, input.mediaId, asset.storageKey) === undefined) {
+    if (!asset || asset.ownerUserId !== input.ownerUserId || !this.uploadTarget(asset, input.productId)) {
       throw new DomainError(404, 'MEDIA_UPLOAD_NOT_FOUND', 'Not Found', 'The upload request was not found.');
     }
     if (asset.status !== 'UPLOADING') {
@@ -288,8 +317,11 @@ export class ProductMediaService {
       if (input.variantId && !await transaction.getVariant(input.productId, input.variantId)) {
         throw new DomainError(404, 'PRODUCT_VARIANT_NOT_FOUND', 'Not Found', 'Product variant was not found.');
       }
-      const pendingUploads = await transaction.listPendingProductMedia(input.productId, this.namespace);
-      if (pendingUploads.some((entry) => entry.variantId === input.variantId)) {
+      const pendingUploads = await transaction.listPendingProductMedia(
+        input.productId,
+        this.legacyStorageKeyPrefix(input.productId),
+      );
+      if (pendingUploads.some((asset) => this.uploadTarget(asset, input.productId)?.variantId === input.variantId)) {
         throw new DomainError(409, 'MEDIA_UPLOAD_IN_PROGRESS', 'Conflict', 'Wait for the current image upload to finish before changing this gallery.');
       }
       const rows = await transaction.listMediaAssetsForProduct(input.productId, input.mediaIds);
@@ -316,5 +348,34 @@ export class ProductMediaService {
       await transaction.updateMediaAssetStatus(mediaId, 'FAILED');
       await transaction.removeProductMedia(productId, mediaId);
     });
+  }
+
+  private legacyStorageKeyPrefix(productId: string): string {
+    return this.paths.legacyDesignedStorageKeyPrefix(this.namespace, productId);
+  }
+
+  private uploadTarget(asset: MediaAssetRow, expectedProductId: string): { variantId: string | null } | undefined {
+    if (
+      asset.mediaPurpose === 'designed' &&
+      asset.targetProductId === expectedProductId &&
+      typeof asset.assetFolder === 'string' &&
+      (asset.targetVariantId === null || asset.targetVariantId.length > 0)
+    ) {
+      return { variantId: asset.targetVariantId };
+    }
+    if (
+      asset.mediaPurpose === null &&
+      asset.targetProductId === null &&
+      asset.targetVariantId === null &&
+      asset.assetFolder === null
+    ) {
+      const legacy = this.paths.parseLegacyDesignedTarget(asset.storageKey, {
+        namespace: this.namespace,
+        productId: expectedProductId,
+        mediaId: asset.id,
+      });
+      if (legacy) return { variantId: legacy.variantId };
+    }
+    return undefined;
   }
 }
