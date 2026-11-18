@@ -12,6 +12,8 @@ import type { CatalogRouteServices } from '../ecommerce/catalog/routes.js';
 import { registerCatalogRoutes } from '../ecommerce/catalog/routes.js';
 import type { ProductMediaService } from '../ecommerce/catalog/product-media-service.js';
 import { registerProductMediaRoutes } from '../ecommerce/catalog/product-media-routes.js';
+import type { InventoryService } from '../ecommerce/inventory/inventory-service.js';
+import { registerInventoryRoutes } from '../ecommerce/inventory/routes.js';
 
 const LivenessSchema = Type.Object(
   {
@@ -68,6 +70,7 @@ export interface AppDependencies {
   identity?: IdentityService;
   catalog?: CatalogRouteServices;
   productMedia?: ProductMediaService;
+  inventory?: InventoryService;
   adminWritesEnabled?: boolean;
 }
 
@@ -94,6 +97,7 @@ export async function buildApp({
   identity,
   catalog,
   productMedia,
+  inventory,
   adminWritesEnabled = true,
 }: AppDependencies): Promise<FastifyInstance> {
   const app = Fastify({
@@ -135,6 +139,7 @@ export async function buildApp({
         { name: 'Catalog', description: 'Public product catalog.' },
         { name: 'Admin Catalog', description: 'Permission-protected catalog management.' },
         { name: 'Product Media', description: 'Signed product image uploads and gallery management.' },
+        { name: 'Admin Inventory', description: 'Permission-protected material inventory and stock history.' },
         { name: 'Admin Auth', description: 'Admin login and token rotation.' },
       ],
       components: {
@@ -229,6 +234,10 @@ export async function buildApp({
   if (productMedia) {
     if (!identity) throw new Error('Product media routes require an IdentityService for backend authorization.');
     registerProductMediaRoutes(app, productMedia, identity, adminWritesEnabled);
+  }
+  if (inventory) {
+    if (!identity) throw new Error('Inventory routes require an IdentityService for backend authorization.');
+    registerInventoryRoutes(app, { inventory }, identity, adminWritesEnabled);
   }
 
   app.get(

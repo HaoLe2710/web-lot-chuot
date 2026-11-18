@@ -6,6 +6,7 @@ import type {
   productTypes,
   productVariants,
   products,
+  inventoryItems,
 } from '../database/schema/tables.js';
 
 export type ProductTypeRow = typeof productTypes.$inferSelect;
@@ -15,6 +16,7 @@ export type ProductRow = typeof products.$inferSelect;
 export type ProductVariantRow = typeof productVariants.$inferSelect;
 export type ProductCategoryRow = typeof productCategories.$inferSelect;
 export type MediaAssetRow = typeof mediaAssets.$inferSelect;
+export type CatalogInventoryItemRow = typeof inventoryItems.$inferSelect;
 
 export interface CatalogMediaEntry {
   id: string;
@@ -153,6 +155,7 @@ export interface CatalogStore {
 
   listVariants(productId: string, activeOnly?: boolean): Promise<ProductVariantRow[]>;
   getVariant(productId: string, variantId: string): Promise<ProductVariantRow | null>;
+  getInventoryItem(id: string, lock?: boolean): Promise<CatalogInventoryItemRow | null>;
   createVariant(input: Pick<ProductVariantRow, 'productId' | 'sku' | 'optionValues' | 'variantKey' | 'price' | 'currency' | 'inventoryItemId' | 'printConfig' | 'artworkMediaId' | 'isDefault' | 'status'>): Promise<ProductVariantRow>;
   updateVariant(productId: string, variantId: string, input: Partial<Pick<ProductVariantRow, 'sku' | 'optionValues' | 'variantKey' | 'price' | 'currency' | 'inventoryItemId' | 'printConfig' | 'artworkMediaId' | 'status'>>): Promise<ProductVariantRow | null>;
   clearDefaultVariants(productId: string): Promise<void>;

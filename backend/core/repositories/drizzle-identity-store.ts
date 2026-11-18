@@ -15,6 +15,10 @@ const CATALOG_PERMISSIONS = [
   ['catalog:publish', 'Publish and unpublish catalog products'],
   ['catalog:archive', 'Archive catalog products'],
   ['catalog:metadata:manage', 'Manage product metadata definitions'],
+  ['inventory:read', 'Read inventory items, linked variants and stock movement history'],
+  ['inventory:create', 'Create inventory items and record stock receipts'],
+  ['inventory:update', 'Update inventory item details and status'],
+  ['inventory:adjust', 'Record stock adjustments with a required reason'],
 ] as const;
 
 class DrizzleIdentityStore implements IdentityStore {

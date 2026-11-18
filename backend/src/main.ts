@@ -8,6 +8,7 @@ import type { StartupDiagnostic, StartupStage } from './startup-diagnostics.js';
 import { createStartupDiagnostic } from './startup-diagnostics.js';
 import type { StoragePort } from '../core/contracts/storage.js';
 import type { ProductMediaService } from '../ecommerce/catalog/product-media-service.js';
+import type { InventoryService } from '../ecommerce/inventory/inventory-service.js';
 
 export interface ApiStartupOptions {
   env?: NodeJS.ProcessEnv;
@@ -135,6 +136,7 @@ export async function runApiStartup(
 
     let catalog: AppDependencies['catalog'];
     let productMedia: ProductMediaService | undefined;
+    let inventory: InventoryService | undefined;
     let identityStore: IdentityStore | undefined;
     if (database) {
       stage = 'database_services';
@@ -143,14 +145,19 @@ export async function runApiStartup(
         { createDrizzleIdentityStore },
         { ProductCatalogService },
         { TaxonomyService },
+        { createDrizzleInventoryStore },
+        { InventoryService },
       ] = await Promise.all([
         import('../core/repositories/drizzle-catalog-store.js'),
         import('../core/repositories/drizzle-identity-store.js'),
         import('../ecommerce/catalog/product-service.js'),
         import('../ecommerce/catalog/taxonomy-service.js'),
+        import('../core/repositories/drizzle-inventory-store.js'),
+        import('../ecommerce/inventory/inventory-service.js'),
       ]);
       const catalogStore = createDrizzleCatalogStore(database.db);
       identityStore = createDrizzleIdentityStore(database.db);
+      inventory = new InventoryService(createDrizzleInventoryStore(database.db));
       const { ProductMediaService } = await import('../ecommerce/catalog/product-media-service.js');
       const { MediaPathResolver } = await import('../core/shared/media-path-resolver.js');
       productMedia = new ProductMediaService(
@@ -182,6 +189,7 @@ export async function runApiStartup(
       ...(identity ? { identity } : {}),
       ...(catalog ? { catalog } : {}),
       ...(productMedia ? { productMedia } : {}),
+      ...(inventory ? { inventory } : {}),
       adminWritesEnabled,
     };
     app = await buildApp(appDependencies);

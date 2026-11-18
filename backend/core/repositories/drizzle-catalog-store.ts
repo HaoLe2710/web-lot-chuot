@@ -18,6 +18,7 @@ import {
 import type { DatabaseClient } from '../database/client.js';
 import {
   categories,
+  inventoryItems,
   mediaAssets,
   productCategories,
   productMetadata,
@@ -657,6 +658,15 @@ class DrizzleCatalogStore implements CatalogStore {
   async getVariant(productId: string, variantId: string) {
     const [row] = await this.db.select().from(productVariants)
       .where(and(eq(productVariants.productId, productId), eq(productVariants.id, variantId))).limit(1);
+    return row ?? null;
+  }
+
+  async getInventoryItem(id: string, lock = false) {
+    if (lock) {
+      const [row] = await this.db.select().from(inventoryItems).where(eq(inventoryItems.id, id)).limit(1).for('update');
+      return row ?? null;
+    }
+    const [row] = await this.db.select().from(inventoryItems).where(eq(inventoryItems.id, id)).limit(1);
     return row ?? null;
   }
 

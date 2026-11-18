@@ -5,6 +5,7 @@ import { loadConfig } from '../src/config.js';
 import type { CatalogRouteServices } from '../ecommerce/catalog/routes.js';
 import type { IdentityService } from '../identity/identity-service.js';
 import type { ProductMediaService } from '../ecommerce/catalog/product-media-service.js';
+import type { InventoryService } from '../ecommerce/inventory/inventory-service.js';
 
 const unavailable = async (): Promise<never> => {
   throw new Error('OpenAPI schema export does not execute application services.');
@@ -24,12 +25,14 @@ const catalog = {
   products: {},
 } as unknown as CatalogRouteServices;
 const productMedia = {} as unknown as ProductMediaService;
+const inventory = {} as unknown as InventoryService;
 
 const app = await buildApp({
   config: loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' }),
   identity,
   catalog,
   productMedia,
+  inventory,
 });
 
 try {

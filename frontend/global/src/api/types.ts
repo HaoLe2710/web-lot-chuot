@@ -7,6 +7,8 @@ type CategoriesPath = '/api/v1/admin/catalog/categories';
 type PublicProductsPath = '/api/v1/products';
 type PublicProductPath = '/api/v1/products/{slug}';
 type PublicCategoriesPath = '/api/v1/categories';
+type AdminInventoryItemsPath = '/api/v1/admin/inventory/items';
+type AdminInventoryItemPath = '/api/v1/admin/inventory/items/{id}';
 
 export type AdminProductQuery = NonNullable<paths[AdminProductsPath]['get']['parameters']['query']>;
 export type AdminProductListItem = paths[AdminProductsPath]['get']['responses'][200]['content']['application/json']['data'][number];
@@ -35,6 +37,15 @@ export type PublicProductQuery = NonNullable<paths[PublicProductsPath]['get']['p
 export type PublicCategory = paths[PublicCategoriesPath]['get']['responses'][200]['content']['application/json']['data'][number];
 export type PublicProductType = Pick<paths['/api/v1/product-types']['get']['responses'][200]['content']['application/json']['data'][number], 'id' | 'code' | 'name'>;
 export type PageMeta = paths[AdminProductsPath]['get']['responses'][200]['content']['application/json']['meta'];
+export type InventoryQuery = NonNullable<paths[AdminInventoryItemsPath]['get']['parameters']['query']>;
+export type InventoryItem = paths[AdminInventoryItemsPath]['get']['responses'][200]['content']['application/json']['data'][number];
+export type InventoryDetail = paths[AdminInventoryItemPath]['get']['responses'][200]['content']['application/json']['data'];
+export type InventoryItemInput = NonNullable<paths[AdminInventoryItemsPath]['post']['requestBody']>['content']['application/json'];
+export type InventoryItemPatch = NonNullable<paths[AdminInventoryItemPath]['patch']['requestBody']>['content']['application/json'];
+export type InventoryReceiptInput = NonNullable<paths['/api/v1/admin/inventory/items/{id}/receipts']['post']['requestBody']>['content']['application/json'];
+export type InventoryAdjustmentInput = NonNullable<paths['/api/v1/admin/inventory/items/{id}/adjustments']['post']['requestBody']>['content']['application/json'];
+export type InventoryMovement = paths['/api/v1/admin/inventory/items/{id}/movements']['get']['responses'][200]['content']['application/json']['data'][number];
+export type InventoryVariantLink = InventoryDetail['variants'][number];
 
 export interface ApiProblem {
   type?: string;

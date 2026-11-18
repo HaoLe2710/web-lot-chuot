@@ -6,10 +6,11 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import * as AlertDialog from '@radix-ui/react-alert-dialog';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
-import type { AdminProductDetail, CategoryItem, MetadataItem, ProductInput, ProductTypeItem, VariantInput } from '@pod/global';
+import type { AdminProductDetail, CategoryItem, InventoryItem, MetadataItem, ProductInput, ProductTypeItem, VariantInput } from '@pod/global';
 import { slugify } from '@pod/global';
 import { api } from '@/lib/api';
 import { ProductMediaManager } from '@/components/product-media-manager';
+import { VariantInventorySelector } from '@/components/variant-inventory-selector';
 
 const formSchema = z.object({
   productTypeId: z.string().min(1, 'Chọn loại sản phẩm.'),
@@ -19,12 +20,12 @@ const formSchema = z.object({
 });
 type FormValues = z.infer<typeof formSchema>;
 type OptionDraft = { code: string; label: string; valuesText: string; required: boolean };
-type VariantDraft = { id?: string; sku: string; price: string; optionValues: Record<string, string>; isDefault: boolean; status: 'ACTIVE' | 'INACTIVE'; printNotes: string };
+type VariantDraft = { id?: string; sku: string; price: string; optionValues: Record<string, string>; inventoryItemId: string | null; isDefault: boolean; status: 'ACTIVE' | 'INACTIVE'; printNotes: string };
 type MetadataValue = string | number | boolean | string[];
 type MetadataValues = Record<string, MetadataValue>;
 
 const defaultForm: FormValues = { productTypeId: '', name: '', slug: '', description: '' };
-const emptyVariant = (isDefault: boolean): VariantDraft => ({ sku: '', price: '', optionValues: {}, isDefault, status: 'ACTIVE', printNotes: '' });
+const emptyVariant = (isDefault: boolean): VariantDraft => ({ sku: '', price: '', optionValues: {}, inventoryItemId: null, isDefault, status: 'ACTIVE', printNotes: '' });
 const inputClass = 'min-h-11 w-full rounded-xl border border-line bg-white px-3 text-sm outline-none transition focus:border-vivid-cobalt focus:ring-4 focus:ring-vivid-cobalt/10';
 
 function optionValuesOf(option: OptionDraft): string[] {
@@ -36,6 +37,8 @@ export function ProductEditor({ productId }: Readonly<{ productId?: string }>) {
   const [types, setTypes] = useState<ProductTypeItem[]>([]);
   const [categories, setCategories] = useState<CategoryItem[]>([]);
   const [metadataDefinitions, setMetadataDefinitions] = useState<MetadataItem[]>([]);
+  const [inventoryItems, setInventoryItems] = useState<InventoryItem[]>([]);
+  const [inventoryOptionsError, setInventoryOptionsError] = useState('');
   const [detail, setDetail] = useState<AdminProductDetail | null>(null);
   const [selectedCategories, setSelectedCategories] = useState<string[]>([]);
   const [primaryCategoryId, setPrimaryCategoryId] = useState('');
@@ -56,10 +59,11 @@ export function ProductEditor({ productId }: Readonly<{ productId?: string }>) {
   const hasUnsavedChanges = isDirty || dirtyExtra;
 
   const loadCatalogOptions = useCallback(async () => {
-    const [typeResult, categoryResult, metadataResult] = await Promise.all([
+    const [typeResult, categoryResult, metadataResult, inventoryResult] = await Promise.all([
       api.GET('/api/v1/admin/catalog/product-types', { params: { query: { page: 1, pageSize: 100, includeInactive: true } } }),
       api.GET('/api/v1/admin/catalog/categories', { params: { query: { page: 1, pageSize: 100, includeInactive: true } } }),
       api.GET('/api/v1/admin/catalog/metadata', { params: { query: { page: 1, pageSize: 100, includeInactive: true } } }),
+      api.GET('/api/v1/admin/inventory/items', { params: { query: { page: 1, pageSize: 100, status: 'ACTIVE', sort: 'code' } } }).catch(() => null),
     ]);
     if (typeResult.error || categoryResult.error || metadataResult.error) {
       setError(typeResult.error?.detail ?? categoryResult.error?.detail ?? metadataResult.error?.detail ?? 'Không tải được cấu hình catalog.');
@@ -68,6 +72,12 @@ export function ProductEditor({ productId }: Readonly<{ productId?: string }>) {
     setTypes(typeResult.data.data);
     setCategories(categoryResult.data.data);
     setMetadataDefinitions(metadataResult.data.data);
+    if (!inventoryResult || inventoryResult.error) {
+      setInventoryOptionsError('Không có quyền hoặc chưa tải được danh sách vật tư; mapping hiện tại được giữ nguyên.');
+    } else {
+      setInventoryItems(inventoryResult.data.data);
+      setInventoryOptionsError('');
+    }
     return true;
   }, []);
 
@@ -82,7 +92,7 @@ export function ProductEditor({ productId }: Readonly<{ productId?: string }>) {
     setPrimaryCategoryId(value.categories.find((category) => category.isPrimary)?.id ?? '');
     setMetadataValues(value.product.metadata);
     setOptions(value.product.optionConfig.options.map((option) => ({ code: option.code, label: option.label, valuesText: option.values.join('\n'), required: option.required ?? false })));
-    setVariants(value.variants.map((variant) => ({ id: variant.id, sku: variant.sku, price: variant.price, optionValues: variant.optionValues, isDefault: variant.isDefault, status: variant.status, printNotes: variant.printConfig?.notes ?? '' })));
+    setVariants(value.variants.map((variant) => ({ id: variant.id, sku: variant.sku, price: variant.price, optionValues: variant.optionValues, inventoryItemId: variant.inventoryItemId, isDefault: variant.isDefault, status: variant.status, printNotes: variant.printConfig?.notes ?? '' })));
     const checklistResult = await api.GET('/api/v1/admin/catalog/products/{id}/publish-checklist', { params: { path: { id: productId } } });
     if (checklistResult.data) setChecklist(checklistResult.data.data);
     return true;
@@ -172,7 +182,7 @@ export function ProductEditor({ productId }: Readonly<{ productId?: string }>) {
     if (!/^(0|[1-9]\d{0,15})(?:\.0{1,2})?$/.test(variant.price)) { setIssues((current) => [...current, `Giá của ${variant.sku || 'biến thể'} phải là số VND nguyên không âm.`]); return null; }
     const optionValues = Object.fromEntries(options.map((option) => [option.code, variant.optionValues[option.code] ?? '']).filter((entry) => entry[1] !== ''));
     const printConfig = variant.printNotes.trim() ? { schemaVersion: 1 as const, notes: variant.printNotes.trim() } : null;
-    return { sku: variant.sku.trim(), price: variant.price, currency: 'VND', optionValues, isDefault: variant.isDefault, status: variant.status, printConfig };
+    return { sku: variant.sku.trim(), price: variant.price, currency: 'VND', optionValues, inventoryItemId: variant.inventoryItemId, isDefault: variant.isDefault, status: variant.status, printConfig };
   }
 
   async function save(values: FormValues) {
@@ -212,7 +222,7 @@ export function ProductEditor({ productId }: Readonly<{ productId?: string }>) {
       const draft = variants[index]; const payload = payloads[index];
       if (!draft || !payload) continue;
       if (draft.id) {
-        const patchBody = { sku: payload.sku, optionValues: payload.optionValues, price: payload.price, printConfig: payload.printConfig ?? null };
+        const patchBody = { sku: payload.sku, optionValues: payload.optionValues, price: payload.price, inventoryItemId: draft.inventoryItemId, printConfig: payload.printConfig ?? null };
         const result = await api.PATCH('/api/v1/admin/catalog/products/{id}/variants/{variantId}', { params: { path: { id: productId, variantId: draft.id } }, body: patchBody });
         if (result.error) { setError(result.error.detail ?? `Không cập nhật được biến thể ${draft.sku}.`); setIssues(result.error.violations ?? []); setBusy(false); return; }
         persistedVariants.push({ id: draft.id, isDefault: draft.isDefault, status: draft.status });
@@ -271,7 +281,8 @@ export function ProductEditor({ productId }: Readonly<{ productId?: string }>) {
 
       <section className="rounded-2xl border border-line bg-white p-5 sm:p-7"><div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><SectionTitle eyebrow="Tùy chọn" title="Cấu hình lựa chọn" help="Các mã biến thể được tạo ở backend từ tổ hợp lựa chọn chuẩn hóa." /><button type="button" onClick={() => { const code = `option_${options.length + 1}`; setOptions((current) => [...current, { code, label: '', valuesText: '', required: false }]); setDirtyExtra(true); }} className="min-h-10 rounded-xl border border-line px-3 text-sm font-semibold hover:bg-ice-white">+ Thêm lựa chọn</button></div><div className="mt-4 space-y-3">{options.map((option, index) => <div key={`${option.code}-${index}`} className="grid gap-2 rounded-xl border border-line p-3 sm:grid-cols-[.8fr_1fr_1.2fr_auto]"><div><label className="mb-1 block text-[11px] font-semibold" htmlFor={`option-code-${index}`}>Mã option</label><input id={`option-code-${index}`} aria-label={`Mã lựa chọn ${index + 1}`} value={option.code} onChange={(event) => setOptionField(index, { code: event.target.value })} className="min-h-10 w-full rounded-lg border border-line px-2 font-mono text-xs" /></div><div><label className="mb-1 block text-[11px] font-semibold" htmlFor={`option-label-${index}`}>Tên lựa chọn</label><input id={`option-label-${index}`} aria-label={`Tên lựa chọn ${index + 1}`} value={option.label} onChange={(event) => setOptionField(index, { label: event.target.value })} placeholder="Kích thước" className="min-h-10 w-full rounded-lg border border-line px-2 text-sm" /></div><div><label className="mb-1 block text-[11px] font-semibold" htmlFor={`option-values-${index}`}>Giá trị (mỗi dòng một giá trị)</label><textarea id={`option-values-${index}`} aria-label={`Giá trị lựa chọn ${index + 1}`} rows={2} value={option.valuesText} onChange={(event) => setOptionField(index, { valuesText: event.target.value })} placeholder={'300 × 250 mm\n800 × 300 mm'} className="w-full rounded-lg border border-line px-2 py-2 text-sm" /></div><div className="flex items-center justify-between gap-2 sm:flex-col sm:items-start"><label className="flex items-center gap-2 text-xs"><input type="checkbox" checked={option.required} onChange={(event) => setOptionField(index, { required: event.target.checked })} className="accent-[#2359DE]" />Bắt buộc</label><button type="button" onClick={() => { setOptions((current) => current.filter((_, row) => row !== index)); setDirtyExtra(true); }} className="text-xs font-semibold text-[#A23D2A]">Gỡ</button></div>{optionValuesOf(option).length > 0 && <p className="text-[11px] text-muted sm:col-span-4">{optionValuesOf(option).length} giá trị · {option.required ? 'bắt buộc' : 'tùy chọn'}</p>}</div>)}{options.length === 0 && <p className="rounded-xl bg-ice-white p-4 text-sm text-muted">Sản phẩm không có tùy chọn sẽ dùng một biến thể mặc định.</p>}</div></section>
 
-      <section className="rounded-2xl border border-line bg-white p-5 sm:p-7"><div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><SectionTitle eyebrow="SKU và giá" title="Biến thể sản phẩm" help="Giá VND được nhập dưới dạng số nguyên chính xác. Không có dữ liệu tồn kho giả." /><button type="button" onClick={() => { setVariants((current) => [...current, emptyVariant(current.length === 0)]); setDirtyExtra(true); }} className="min-h-10 rounded-xl border border-line px-3 text-sm font-semibold hover:bg-ice-white">+ Thêm biến thể</button></div><div className="mt-4 space-y-3">{variants.map((variant, index) => <div key={variant.id ?? `new-${index}`} className="rounded-2xl border border-line p-4"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto]"><div><label className="mb-1 block text-[11px] font-semibold">SKU</label><input aria-label={`SKU biến thể ${index + 1}`} value={variant.sku} onChange={(event) => setVariantField(index, { sku: event.target.value })} className="min-h-10 w-full rounded-lg border border-line px-3 text-sm" /></div><div><label className="mb-1 block text-[11px] font-semibold">Giá VND</label><input aria-label={`Giá VND biến thể ${index + 1}`} inputMode="decimal" value={variant.price} onChange={(event) => setVariantField(index, { price: event.target.value })} placeholder="199000" className="min-h-10 w-full rounded-lg border border-line px-3 text-sm tabular-nums" /></div><div><label className="mb-1 block text-[11px] font-semibold">Trạng thái</label><select aria-label={`Trạng thái biến thể ${index + 1}`} value={variant.status} onChange={(event) => setVariantField(index, { status: event.target.value as VariantDraft['status'] })} className="min-h-10 w-full rounded-lg border border-line bg-white px-3 text-sm"><option value="ACTIVE">Đang hoạt động</option><option value="INACTIVE">Tạm dừng</option></select></div><div className="flex items-center gap-2 lg:pt-5"><label className="flex items-center gap-2 whitespace-nowrap text-xs font-semibold"><input type="radio" name="defaultVariant" checked={variant.isDefault} disabled={variant.status !== 'ACTIVE'} onChange={() => { setVariants((current) => current.map((item, row) => ({ ...item, isDefault: row === index }))); setDirtyExtra(true); }} className="h-4 w-4 accent-[#2359DE]" />Mặc định</label>{!variant.id && <button type="button" onClick={() => { setVariants((current) => current.filter((_, row) => row !== index)); setDirtyExtra(true); }} className="text-xs font-semibold text-[#A23D2A]">Gỡ</button>}</div></div>
+      <section className="rounded-2xl border border-line bg-white p-5 sm:p-7"><div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"><SectionTitle eyebrow="SKU và giá" title="Biến thể sản phẩm" help="Giá VND được nhập dưới dạng số nguyên chính xác. Không có dữ liệu tồn kho giả." /><button type="button" onClick={() => { setVariants((current) => [...current, emptyVariant(current.length === 0)]); setDirtyExtra(true); }} className="min-h-10 rounded-xl border border-line px-3 text-sm font-semibold hover:bg-ice-white">+ Thêm biến thể</button></div>{inventoryOptionsError && <p role="status" className="mt-3 rounded-xl bg-[#FFF4D6] p-3 text-xs text-[#7A5700]">{inventoryOptionsError}</p>}<div className="mt-4 space-y-3">{variants.map((variant, index) => <div key={variant.id ?? `new-${index}`} className="rounded-2xl border border-line p-4"><div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_auto]"><div><label className="mb-1 block text-[11px] font-semibold">SKU</label><input aria-label={`SKU biến thể ${index + 1}`} value={variant.sku} onChange={(event) => setVariantField(index, { sku: event.target.value })} className="min-h-10 w-full rounded-lg border border-line px-3 text-sm" /></div><div><label className="mb-1 block text-[11px] font-semibold">Giá VND</label><input aria-label={`Giá VND biến thể ${index + 1}`} inputMode="decimal" value={variant.price} onChange={(event) => setVariantField(index, { price: event.target.value })} placeholder="199000" className="min-h-10 w-full rounded-lg border border-line px-3 text-sm tabular-nums" /></div><div><label className="mb-1 block text-[11px] font-semibold">Trạng thái</label><select aria-label={`Trạng thái biến thể ${index + 1}`} value={variant.status} onChange={(event) => setVariantField(index, { status: event.target.value as VariantDraft['status'] })} className="min-h-10 w-full rounded-lg border border-line bg-white px-3 text-sm"><option value="ACTIVE">Đang hoạt động</option><option value="INACTIVE">Tạm dừng</option></select></div><div className="flex items-center gap-2 lg:pt-5"><label className="flex items-center gap-2 whitespace-nowrap text-xs font-semibold"><input type="radio" name="defaultVariant" checked={variant.isDefault} disabled={variant.status !== 'ACTIVE'} onChange={() => { setVariants((current) => current.map((item, row) => ({ ...item, isDefault: row === index }))); setDirtyExtra(true); }} className="h-4 w-4 accent-[#2359DE]" />Mặc định</label>{!variant.id && <button type="button" onClick={() => { setVariants((current) => current.filter((_, row) => row !== index)); setDirtyExtra(true); }} className="text-xs font-semibold text-[#A23D2A]">Gỡ</button>}</div></div>
+        <div className="mt-3"><VariantInventorySelector value={variant.inventoryItemId} items={inventoryItems} disabled={Boolean(inventoryOptionsError)} label={`Vật tư liên kết biến thể ${index + 1}`} onChange={(inventoryItemId) => setVariantField(index, { inventoryItemId })} /></div>
         {options.length > 0 && <div className="mt-3 grid gap-3 sm:grid-cols-2">{options.map((option) => <div key={option.code}><label className="mb-1 block text-[11px] font-semibold">{option.label || option.code}</label><select aria-label={`${option.label || option.code} biến thể ${index + 1}`} value={variant.optionValues[option.code] ?? ''} onChange={(event) => setVariantField(index, { optionValues: { ...variant.optionValues, [option.code]: event.target.value } })} className="min-h-10 w-full rounded-lg border border-line bg-white px-3 text-sm"><option value="">{option.required ? 'Chọn giá trị' : 'Không chọn'}</option>{optionValuesOf(option).map((value) => <option key={value} value={value}>{value}</option>)}</select></div>)}</div>}
         <div className="mt-3"><label className="mb-1 block text-[11px] font-semibold">Ghi chú cấu hình in (tùy chọn)</label><input aria-label={`Ghi chú in biến thể ${index + 1}`} value={variant.printNotes} onChange={(event) => setVariantField(index, { printNotes: event.target.value })} placeholder="Ghi chú nội bộ, không phải thông số sản xuất" className="min-h-10 w-full rounded-lg border border-line px-3 text-sm" /><p className="mt-1 text-[10px] text-muted">Không nhập DPI, bleed hoặc kích thước in chưa được nhà sản xuất xác nhận.</p></div></div>)}{variants.length === 0 && <div className="rounded-xl bg-ice-white p-4 text-sm text-muted">Có thể lưu bản nháp chưa có biến thể; sản phẩm chỉ xuất bản khi có biến thể hoạt động mặc định hợp lệ.</div>}</div></section>
 

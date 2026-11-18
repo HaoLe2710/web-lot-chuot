@@ -70,6 +70,19 @@ function checkedVariant(optionConfig: JsonObject, input: VariantInput) {
   } as const;
 }
 
+async function ensureActiveInventoryMappings(store: CatalogStore, inventoryItemIds: Array<string | null>): Promise<void> {
+  const ids = [...new Set(inventoryItemIds.filter((id): id is string => id !== null))].sort();
+  for (const id of ids) {
+    const item = await store.getInventoryItem(id, true);
+    if (!item) {
+      throw new DomainError(404, 'INVENTORY_ITEM_NOT_FOUND', 'Not Found', 'The linked inventory item was not found.');
+    }
+    if (item.status !== 'ACTIVE') {
+      throw new DomainError(409, 'INVENTORY_ITEM_INACTIVE', 'Conflict', 'A variant can only be linked to an active inventory item.');
+    }
+  }
+}
+
 function productPageQuery(query: CatalogPageQuery & {
   status?: ProductPageQuery['status'];
   productTypeId?: string;
@@ -211,6 +224,7 @@ export class ProductCatalogService {
         throw new DomainError(400, 'MULTIPLE_DEFAULT_VARIANTS', 'Bad Request', 'A product can have only one default variant.');
       }
       const normalizedVariants = variants.map((variant) => checkedVariant(optionConfig, variant));
+      await ensureActiveInventoryMappings(store, normalizedVariants.map(({ inventoryItemId }) => inventoryItemId));
       const keys = normalizedVariants.map(({ variantKey }) => variantKey);
       if (new Set(keys).size !== keys.length) {
         throw new DomainError(409, 'DUPLICATE_VARIANT_OPTIONS', 'Conflict', 'This option combination appears more than once.');
@@ -295,6 +309,7 @@ export class ProductCatalogService {
       const product = await store.getProduct(productId);
       if (!product) notFound('Product');
       const variant = checkedVariant(product.optionConfig, input);
+      await ensureActiveInventoryMappings(store, [variant.inventoryItemId]);
       if (variant.isDefault) await store.clearDefaultVariants(productId);
       const created = await store.createVariant({ productId, ...variant });
       if (product.status === 'ACTIVE') {
@@ -321,6 +336,7 @@ export class ProductCatalogService {
       if (input.price !== undefined) patch.price = normalizeVndPrice(input.price);
       if (input.currency !== undefined && input.currency !== 'VND') throw new DomainError(400, 'UNSUPPORTED_CURRENCY', 'Bad Request', 'Catalog variants currently use VND.');
       if (input.inventoryItemId !== undefined) patch.inventoryItemId = input.inventoryItemId;
+      if (input.inventoryItemId !== undefined) await ensureActiveInventoryMappings(store, [input.inventoryItemId]);
       if (input.printConfig !== undefined) patch.printConfig = validatePrintConfig(input.printConfig as JsonObject | null) as unknown as JsonObject | null;
       if (input.artworkMediaId !== undefined) patch.artworkMediaId = input.artworkMediaId;
       if (input.status !== undefined) patch.status = input.status;

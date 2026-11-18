@@ -10,6 +10,7 @@ const navigation = [
   { href: '/categories', label: 'Danh mục', icon: '⌘' },
   { href: '/product-types', label: 'Loại sản phẩm', icon: '◈' },
   { href: '/metadata', label: 'Thuộc tính', icon: '≋' },
+  { href: '/inventory', label: 'Kho hàng', icon: '▤' },
 ];
 
 export function AdminShell({ children }: Readonly<{ children: React.ReactNode }>) {
