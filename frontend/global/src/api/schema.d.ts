@@ -233,6 +233,23 @@ export interface paths {
         patch: operations["adminUpdateProduct"];
         trace?: never;
     };
+    "/api/v1/admin/catalog/products/{id}/aggregate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Save product details, categories, and variants atomically */
+        put: operations["adminSaveProductAggregate"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/admin/catalog/products/{id}/categories": {
         parameters: {
             query?: never;
@@ -535,6 +552,23 @@ export interface paths {
         put?: never;
         /** Create a zero-stock inventory item */
         post: operations["adminCreateInventoryItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/inventory/identity-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check exact and similar physical blank identities */
+        post: operations["adminCheckInventoryIdentity"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1043,9 +1077,18 @@ export interface operations {
                                 /** @enum {number} */
                                 schemaVersion: 1;
                                 fields: string[];
+                            } | {
+                                /** @enum {number} */
+                                schemaVersion: 2;
+                                attributes: {
+                                    code: string;
+                                    required: boolean;
+                                    roles: ("descriptive" | "stock_identity" | "customer_selectable")[];
+                                }[];
                             };
                             isActive: boolean;
                             productCount: number;
+                            inventoryItemCount: number;
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -1215,6 +1258,14 @@ export interface operations {
                         /** @enum {number} */
                         schemaVersion: 1;
                         fields: string[];
+                    } | {
+                        /** @enum {number} */
+                        schemaVersion: 2;
+                        attributes: {
+                            code: string;
+                            required: boolean;
+                            roles: ("descriptive" | "stock_identity" | "customer_selectable")[];
+                        }[];
                     };
                 };
             };
@@ -1236,9 +1287,18 @@ export interface operations {
                                 /** @enum {number} */
                                 schemaVersion: 1;
                                 fields: string[];
+                            } | {
+                                /** @enum {number} */
+                                schemaVersion: 2;
+                                attributes: {
+                                    code: string;
+                                    required: boolean;
+                                    roles: ("descriptive" | "stock_identity" | "customer_selectable")[];
+                                }[];
                             };
                             isActive: boolean;
                             productCount: number;
+                            inventoryItemCount: number;
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -1412,9 +1472,18 @@ export interface operations {
                                 /** @enum {number} */
                                 schemaVersion: 1;
                                 fields: string[];
+                            } | {
+                                /** @enum {number} */
+                                schemaVersion: 2;
+                                attributes: {
+                                    code: string;
+                                    required: boolean;
+                                    roles: ("descriptive" | "stock_identity" | "customer_selectable")[];
+                                }[];
                             };
                             isActive: boolean;
                             productCount: number;
+                            inventoryItemCount: number;
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -1579,6 +1648,14 @@ export interface operations {
                         /** @enum {number} */
                         schemaVersion: 1;
                         fields: string[];
+                    } | {
+                        /** @enum {number} */
+                        schemaVersion: 2;
+                        attributes: {
+                            code: string;
+                            required: boolean;
+                            roles: ("descriptive" | "stock_identity" | "customer_selectable")[];
+                        }[];
                     };
                     isActive?: boolean;
                 };
@@ -1601,9 +1678,18 @@ export interface operations {
                                 /** @enum {number} */
                                 schemaVersion: 1;
                                 fields: string[];
+                            } | {
+                                /** @enum {number} */
+                                schemaVersion: 2;
+                                attributes: {
+                                    code: string;
+                                    required: boolean;
+                                    roles: ("descriptive" | "stock_identity" | "customer_selectable")[];
+                                }[];
                             };
                             isActive: boolean;
                             productCount: number;
+                            inventoryItemCount: number;
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -1784,6 +1870,7 @@ export interface operations {
                                 min?: number;
                                 max?: number;
                                 step?: number;
+                                precision?: number;
                                 minLength?: number;
                                 maxLength?: number;
                                 options?: {
@@ -1795,6 +1882,7 @@ export interface operations {
                             usage: {
                                 productTypes: number;
                                 products: number;
+                                inventoryItems: number;
                             };
                             /** Format: date-time */
                             createdAt: string;
@@ -1969,6 +2057,7 @@ export interface operations {
                         min?: number;
                         max?: number;
                         step?: number;
+                        precision?: number;
                         minLength?: number;
                         maxLength?: number;
                         options?: {
@@ -2000,6 +2089,7 @@ export interface operations {
                                 min?: number;
                                 max?: number;
                                 step?: number;
+                                precision?: number;
                                 minLength?: number;
                                 maxLength?: number;
                                 options?: {
@@ -2011,6 +2101,7 @@ export interface operations {
                             usage: {
                                 productTypes: number;
                                 products: number;
+                                inventoryItems: number;
                             };
                             /** Format: date-time */
                             createdAt: string;
@@ -2189,6 +2280,7 @@ export interface operations {
                                 min?: number;
                                 max?: number;
                                 step?: number;
+                                precision?: number;
                                 minLength?: number;
                                 maxLength?: number;
                                 options?: {
@@ -2200,6 +2292,7 @@ export interface operations {
                             usage: {
                                 productTypes: number;
                                 products: number;
+                                inventoryItems: number;
                             };
                             /** Format: date-time */
                             createdAt: string;
@@ -2368,6 +2461,7 @@ export interface operations {
                         min?: number;
                         max?: number;
                         step?: number;
+                        precision?: number;
                         minLength?: number;
                         maxLength?: number;
                         options?: {
@@ -2400,6 +2494,7 @@ export interface operations {
                                 min?: number;
                                 max?: number;
                                 step?: number;
+                                precision?: number;
                                 minLength?: number;
                                 maxLength?: number;
                                 options?: {
@@ -2411,6 +2506,7 @@ export interface operations {
                             usage: {
                                 productTypes: number;
                                 products: number;
+                                inventoryItems: number;
                             };
                             /** Format: date-time */
                             createdAt: string;
@@ -3315,6 +3411,9 @@ export interface operations {
                                     code: string;
                                     label: string;
                                     values: string[];
+                                    valueLabels?: {
+                                        [key: string]: string;
+                                    };
                                     required?: boolean;
                                 }[];
                             };
@@ -3517,6 +3616,9 @@ export interface operations {
                             code: string;
                             label: string;
                             values: string[];
+                            valueLabels?: {
+                                [key: string]: string;
+                            };
                             required?: boolean;
                         }[];
                     };
@@ -3527,7 +3629,7 @@ export interface operations {
                     }[];
                     variants?: {
                         sku: string;
-                        optionValues: {
+                        optionValues?: {
                             [key: string]: string;
                         };
                         price: string;
@@ -3571,6 +3673,9 @@ export interface operations {
                                         code: string;
                                         label: string;
                                         values: string[];
+                                        valueLabels?: {
+                                            [key: string]: string;
+                                        };
                                         required?: boolean;
                                     }[];
                                 };
@@ -3590,9 +3695,18 @@ export interface operations {
                                     /** @enum {number} */
                                     schemaVersion: 1;
                                     fields: string[];
+                                } | {
+                                    /** @enum {number} */
+                                    schemaVersion: 2;
+                                    attributes: {
+                                        code: string;
+                                        required: boolean;
+                                        roles: ("descriptive" | "stock_identity" | "customer_selectable")[];
+                                    }[];
                                 };
                                 isActive: boolean;
                                 productCount: number;
+                                inventoryItemCount: number;
                                 /** Format: date-time */
                                 createdAt: string;
                                 /** Format: date-time */
@@ -3823,6 +3937,9 @@ export interface operations {
                                         code: string;
                                         label: string;
                                         values: string[];
+                                        valueLabels?: {
+                                            [key: string]: string;
+                                        };
                                         required?: boolean;
                                     }[];
                                 };
@@ -3842,9 +3959,18 @@ export interface operations {
                                     /** @enum {number} */
                                     schemaVersion: 1;
                                     fields: string[];
+                                } | {
+                                    /** @enum {number} */
+                                    schemaVersion: 2;
+                                    attributes: {
+                                        code: string;
+                                        required: boolean;
+                                        roles: ("descriptive" | "stock_identity" | "customer_selectable")[];
+                                    }[];
                                 };
                                 isActive: boolean;
                                 productCount: number;
+                                inventoryItemCount: number;
                                 /** Format: date-time */
                                 createdAt: string;
                                 /** Format: date-time */
@@ -4066,6 +4192,9 @@ export interface operations {
                             code: string;
                             label: string;
                             values: string[];
+                            valueLabels?: {
+                                [key: string]: string;
+                            };
                             required?: boolean;
                         }[];
                     };
@@ -4098,6 +4227,9 @@ export interface operations {
                                         code: string;
                                         label: string;
                                         values: string[];
+                                        valueLabels?: {
+                                            [key: string]: string;
+                                        };
                                         required?: boolean;
                                     }[];
                                 };
@@ -4117,9 +4249,320 @@ export interface operations {
                                     /** @enum {number} */
                                     schemaVersion: 1;
                                     fields: string[];
+                                } | {
+                                    /** @enum {number} */
+                                    schemaVersion: 2;
+                                    attributes: {
+                                        code: string;
+                                        required: boolean;
+                                        roles: ("descriptive" | "stock_identity" | "customer_selectable")[];
+                                    }[];
                                 };
                                 isActive: boolean;
                                 productCount: number;
+                                inventoryItemCount: number;
+                                /** Format: date-time */
+                                createdAt: string;
+                                /** Format: date-time */
+                                updatedAt: string;
+                            };
+                            categories: ({
+                                id: string;
+                                parentId: string | null;
+                                name: string;
+                                slug: string;
+                                description: string | null;
+                                sortOrder: number;
+                                status: "ACTIVE" | "INACTIVE";
+                                /** Format: date-time */
+                                createdAt: string;
+                                /** Format: date-time */
+                                updatedAt: string;
+                            } & {
+                                isPrimary: boolean;
+                            })[];
+                            variants: {
+                                id: string;
+                                productId: string;
+                                sku: string;
+                                optionValues: {
+                                    [key: string]: string;
+                                };
+                                variantKey: string;
+                                price: string;
+                                /** @enum {string} */
+                                currency: "VND";
+                                inventoryItemId: string | null;
+                                printConfig: {
+                                    /** @enum {number} */
+                                    schemaVersion: 1;
+                                    notes?: string;
+                                } | null;
+                                artworkMediaId: string | null;
+                                isDefault: boolean;
+                                status: "ACTIVE" | "INACTIVE";
+                                /** Format: date-time */
+                                createdAt: string;
+                                /** Format: date-time */
+                                updatedAt: string;
+                            }[];
+                            media: {
+                                id: string;
+                                mimeType: string;
+                                widthPx: number | null;
+                                heightPx: number | null;
+                                sortOrder: number;
+                                isPrimary: boolean;
+                            }[];
+                        };
+                    };
+                };
+            };
+            /** @description Default Response */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        type: string;
+                        title: string;
+                        status: number;
+                        detail: string;
+                        code: string;
+                        requestId: string;
+                        violations?: string[];
+                    };
+                };
+            };
+            /** @description Default Response */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        type: string;
+                        title: string;
+                        status: number;
+                        detail: string;
+                        code: string;
+                        requestId: string;
+                        violations?: string[];
+                    };
+                };
+            };
+            /** @description Default Response */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        type: string;
+                        title: string;
+                        status: number;
+                        detail: string;
+                        code: string;
+                        requestId: string;
+                        violations?: string[];
+                    };
+                };
+            };
+            /** @description Default Response */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        type: string;
+                        title: string;
+                        status: number;
+                        detail: string;
+                        code: string;
+                        requestId: string;
+                        violations?: string[];
+                    };
+                };
+            };
+            /** @description Default Response */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        type: string;
+                        title: string;
+                        status: number;
+                        detail: string;
+                        code: string;
+                        requestId: string;
+                        violations?: string[];
+                    };
+                };
+            };
+            /** @description Default Response */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        type: string;
+                        title: string;
+                        status: number;
+                        detail: string;
+                        code: string;
+                        requestId: string;
+                        violations?: string[];
+                    };
+                };
+            };
+            /** @description Default Response */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        type: string;
+                        title: string;
+                        status: number;
+                        detail: string;
+                        code: string;
+                        requestId: string;
+                        violations?: string[];
+                    };
+                };
+            };
+            /** @description Default Response */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        type: string;
+                        title: string;
+                        status: number;
+                        detail: string;
+                        code: string;
+                        requestId: string;
+                        violations?: string[];
+                    };
+                };
+            };
+        };
+    };
+    adminSaveProductAggregate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date-time */
+                    expectedUpdatedAt: string;
+                    productTypeId: string;
+                    name: string;
+                    slug: string;
+                    description?: string | null;
+                    metadata?: {
+                        [key: string]: string | number | boolean | string[];
+                    };
+                    baseArtworkMediaId?: string | null;
+                    categories: {
+                        categoryId: string;
+                        isPrimary: boolean;
+                    }[];
+                    variants: {
+                        id?: string;
+                        sku: string;
+                        optionValues?: {
+                            [key: string]: string;
+                        };
+                        price: string;
+                        /** @enum {string} */
+                        currency?: "VND";
+                        inventoryItemId: string | null;
+                        printConfig?: {
+                            /** @enum {number} */
+                            schemaVersion: 1;
+                            notes?: string;
+                        } | null;
+                        artworkMediaId?: string | null;
+                        isDefault: boolean;
+                        status: "ACTIVE" | "INACTIVE";
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description Default Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            product: {
+                                id: string;
+                                productTypeId: string;
+                                name: string;
+                                slug: string;
+                                description: string | null;
+                                metadata: {
+                                    [key: string]: string | number | boolean | string[];
+                                };
+                                optionConfig: {
+                                    /** @enum {number} */
+                                    schemaVersion: 1;
+                                    options: {
+                                        code: string;
+                                        label: string;
+                                        values: string[];
+                                        valueLabels?: {
+                                            [key: string]: string;
+                                        };
+                                        required?: boolean;
+                                    }[];
+                                };
+                                baseArtworkMediaId: string | null;
+                                status: "DRAFT" | "ACTIVE" | "ARCHIVED";
+                                /** Format: date-time */
+                                createdAt: string;
+                                /** Format: date-time */
+                                updatedAt: string;
+                            };
+                            productType: {
+                                id: string;
+                                code: string;
+                                name: string;
+                                description: string | null;
+                                defaultMetadata: {
+                                    /** @enum {number} */
+                                    schemaVersion: 1;
+                                    fields: string[];
+                                } | {
+                                    /** @enum {number} */
+                                    schemaVersion: 2;
+                                    attributes: {
+                                        code: string;
+                                        required: boolean;
+                                        roles: ("descriptive" | "stock_identity" | "customer_selectable")[];
+                                    }[];
+                                };
+                                isActive: boolean;
+                                productCount: number;
+                                inventoryItemCount: number;
                                 /** Format: date-time */
                                 createdAt: string;
                                 /** Format: date-time */
@@ -4359,6 +4802,9 @@ export interface operations {
                                         code: string;
                                         label: string;
                                         values: string[];
+                                        valueLabels?: {
+                                            [key: string]: string;
+                                        };
                                         required?: boolean;
                                     }[];
                                 };
@@ -4378,9 +4824,18 @@ export interface operations {
                                     /** @enum {number} */
                                     schemaVersion: 1;
                                     fields: string[];
+                                } | {
+                                    /** @enum {number} */
+                                    schemaVersion: 2;
+                                    attributes: {
+                                        code: string;
+                                        required: boolean;
+                                        roles: ("descriptive" | "stock_identity" | "customer_selectable")[];
+                                    }[];
                                 };
                                 isActive: boolean;
                                 productCount: number;
+                                inventoryItemCount: number;
                                 /** Format: date-time */
                                 createdAt: string;
                                 /** Format: date-time */
@@ -4773,7 +5228,7 @@ export interface operations {
             content: {
                 "application/json": {
                     sku: string;
-                    optionValues: {
+                    optionValues?: {
                         [key: string]: string;
                     };
                     price: string;
@@ -5553,6 +6008,9 @@ export interface operations {
                                         code: string;
                                         label: string;
                                         values: string[];
+                                        valueLabels?: {
+                                            [key: string]: string;
+                                        };
                                         required?: boolean;
                                     }[];
                                 };
@@ -5572,9 +6030,18 @@ export interface operations {
                                     /** @enum {number} */
                                     schemaVersion: 1;
                                     fields: string[];
+                                } | {
+                                    /** @enum {number} */
+                                    schemaVersion: 2;
+                                    attributes: {
+                                        code: string;
+                                        required: boolean;
+                                        roles: ("descriptive" | "stock_identity" | "customer_selectable")[];
+                                    }[];
                                 };
                                 isActive: boolean;
                                 productCount: number;
+                                inventoryItemCount: number;
                                 /** Format: date-time */
                                 createdAt: string;
                                 /** Format: date-time */
@@ -5805,6 +6272,9 @@ export interface operations {
                                         code: string;
                                         label: string;
                                         values: string[];
+                                        valueLabels?: {
+                                            [key: string]: string;
+                                        };
                                         required?: boolean;
                                     }[];
                                 };
@@ -5824,9 +6294,18 @@ export interface operations {
                                     /** @enum {number} */
                                     schemaVersion: 1;
                                     fields: string[];
+                                } | {
+                                    /** @enum {number} */
+                                    schemaVersion: 2;
+                                    attributes: {
+                                        code: string;
+                                        required: boolean;
+                                        roles: ("descriptive" | "stock_identity" | "customer_selectable")[];
+                                    }[];
                                 };
                                 isActive: boolean;
                                 productCount: number;
+                                inventoryItemCount: number;
                                 /** Format: date-time */
                                 createdAt: string;
                                 /** Format: date-time */
@@ -6057,6 +6536,9 @@ export interface operations {
                                         code: string;
                                         label: string;
                                         values: string[];
+                                        valueLabels?: {
+                                            [key: string]: string;
+                                        };
                                         required?: boolean;
                                     }[];
                                 };
@@ -6076,9 +6558,18 @@ export interface operations {
                                     /** @enum {number} */
                                     schemaVersion: 1;
                                     fields: string[];
+                                } | {
+                                    /** @enum {number} */
+                                    schemaVersion: 2;
+                                    attributes: {
+                                        code: string;
+                                        required: boolean;
+                                        roles: ("descriptive" | "stock_identity" | "customer_selectable")[];
+                                    }[];
                                 };
                                 isActive: boolean;
                                 productCount: number;
+                                inventoryItemCount: number;
                                 /** Format: date-time */
                                 createdAt: string;
                                 /** Format: date-time */
@@ -6422,19 +6913,24 @@ export interface operations {
                                     code: string;
                                     label: string;
                                     values: string[];
+                                    valueLabels?: {
+                                        [key: string]: string;
+                                    };
                                     required?: boolean;
                                 }[];
                             };
                             variants: {
                                 id: string;
-                                sku: string;
+                                sku: string | null;
                                 optionValues: {
                                     [key: string]: string;
                                 };
-                                price: string;
-                                /** @enum {string} */
-                                currency: "VND";
+                                price: string | null;
+                                /** @enum {string|null} */
+                                currency: "VND" | null;
                                 isDefault: boolean;
+                                status: "ACTIVE" | "INACTIVE";
+                                availability: "AVAILABLE" | "OUT_OF_STOCK" | "UNAVAILABLE";
                                 media: {
                                     id: string;
                                     variantId: string | null;
@@ -6628,9 +7124,18 @@ export interface operations {
                                 /** @enum {number} */
                                 schemaVersion: 1;
                                 fields: string[];
+                            } | {
+                                /** @enum {number} */
+                                schemaVersion: 2;
+                                attributes: {
+                                    code: string;
+                                    required: boolean;
+                                    roles: ("descriptive" | "stock_identity" | "customer_selectable")[];
+                                }[];
                             };
                             isActive: boolean;
                             productCount: number;
+                            inventoryItemCount: number;
                             /** Format: date-time */
                             createdAt: string;
                             /** Format: date-time */
@@ -7899,6 +8404,9 @@ export interface operations {
                 pageSize?: number;
                 search?: string;
                 itemType?: string;
+                productTypeId?: string;
+                specificationCode?: string;
+                specificationValue?: string;
                 status?: "ACTIVE" | "INACTIVE";
                 sort?: "code" | "-code" | "name" | "-name" | "available" | "-available" | "onHand" | "-onHand" | "createdAt" | "-createdAt" | "updatedAt" | "-updatedAt";
             };
@@ -7920,9 +8428,20 @@ export interface operations {
                             code: string;
                             name: string;
                             itemType: string;
+                            productTypeId: string | null;
+                            productType: {
+                                id: string;
+                                code: string;
+                                name: string;
+                            } | null;
                             specifications: {
                                 [key: string]: components["schemas"]["def-0"];
                             };
+                            legacySpecifications: {
+                                [key: string]: unknown;
+                            } | null;
+                            configurationStatus: "READY" | "LEGACY" | "NEEDS_REVIEW";
+                            configurationIssues: string[];
                             onHandQty: number;
                             reservedQty: number;
                             availableQty: number;
@@ -8110,7 +8629,8 @@ export interface operations {
                 "application/json": {
                     code: string;
                     name: string;
-                    itemType: string;
+                    productTypeId?: string;
+                    itemType?: string;
                     specifications?: {
                         [key: string]: components["schemas"]["def-0"];
                     };
@@ -8132,9 +8652,20 @@ export interface operations {
                             code: string;
                             name: string;
                             itemType: string;
+                            productTypeId: string | null;
+                            productType: {
+                                id: string;
+                                code: string;
+                                name: string;
+                            } | null;
                             specifications: {
                                 [key: string]: components["schemas"]["def-0"];
                             };
+                            legacySpecifications: {
+                                [key: string]: unknown;
+                            } | null;
+                            configurationStatus: "READY" | "LEGACY" | "NEEDS_REVIEW";
+                            configurationIssues: string[];
                             onHandQty: number;
                             reservedQty: number;
                             availableQty: number;
@@ -8145,6 +8676,229 @@ export interface operations {
                             createdAt: string;
                             /** Format: date-time */
                             updatedAt: string;
+                        };
+                    };
+                };
+            };
+            /** @description Default Response */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        type: string;
+                        title: string;
+                        status: number;
+                        detail: string;
+                        code: string;
+                        requestId: string;
+                        violations?: string[];
+                    };
+                };
+            };
+            /** @description Default Response */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        type: string;
+                        title: string;
+                        status: number;
+                        detail: string;
+                        code: string;
+                        requestId: string;
+                        violations?: string[];
+                    };
+                };
+            };
+            /** @description Default Response */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        type: string;
+                        title: string;
+                        status: number;
+                        detail: string;
+                        code: string;
+                        requestId: string;
+                        violations?: string[];
+                    };
+                };
+            };
+            /** @description Default Response */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        type: string;
+                        title: string;
+                        status: number;
+                        detail: string;
+                        code: string;
+                        requestId: string;
+                        violations?: string[];
+                    };
+                };
+            };
+            /** @description Default Response */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        type: string;
+                        title: string;
+                        status: number;
+                        detail: string;
+                        code: string;
+                        requestId: string;
+                        violations?: string[];
+                    };
+                };
+            };
+            /** @description Default Response */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        type: string;
+                        title: string;
+                        status: number;
+                        detail: string;
+                        code: string;
+                        requestId: string;
+                        violations?: string[];
+                    };
+                };
+            };
+            /** @description Default Response */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        type: string;
+                        title: string;
+                        status: number;
+                        detail: string;
+                        code: string;
+                        requestId: string;
+                        violations?: string[];
+                    };
+                };
+            };
+            /** @description Default Response */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        type: string;
+                        title: string;
+                        status: number;
+                        detail: string;
+                        code: string;
+                        requestId: string;
+                        violations?: string[];
+                    };
+                };
+            };
+            /** @description Default Response */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        type: string;
+                        title: string;
+                        status: number;
+                        detail: string;
+                        code: string;
+                        requestId: string;
+                        violations?: string[];
+                    };
+                };
+            };
+        };
+    };
+    adminCheckInventoryIdentity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    productTypeId: string;
+                    specifications: {
+                        [key: string]: components["schemas"]["def-0"];
+                    };
+                    excludeItemId?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Default Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: {
+                            identityKey: string;
+                            exactMatches: {
+                                id: string;
+                                code: string;
+                                name: string;
+                                productTypeId: string | null;
+                                productType: {
+                                    id: string;
+                                    code: string;
+                                    name: string;
+                                } | null;
+                                onHandQty: number;
+                                reservedQty: number;
+                                availableQty: number;
+                                status: "ACTIVE" | "INACTIVE";
+                                configurationStatus: "READY" | "LEGACY" | "NEEDS_REVIEW";
+                            }[];
+                            similarMatches: {
+                                item: {
+                                    id: string;
+                                    code: string;
+                                    name: string;
+                                    productTypeId: string | null;
+                                    productType: {
+                                        id: string;
+                                        code: string;
+                                        name: string;
+                                    } | null;
+                                    onHandQty: number;
+                                    reservedQty: number;
+                                    availableQty: number;
+                                    status: "ACTIVE" | "INACTIVE";
+                                    configurationStatus: "READY" | "LEGACY" | "NEEDS_REVIEW";
+                                };
+                                matchingAttributes: string[];
+                                differingAttributes: string[];
+                            }[];
                         };
                     };
                 };
@@ -8328,9 +9082,20 @@ export interface operations {
                                 code: string;
                                 name: string;
                                 itemType: string;
+                                productTypeId: string | null;
+                                productType: {
+                                    id: string;
+                                    code: string;
+                                    name: string;
+                                } | null;
                                 specifications: {
                                     [key: string]: components["schemas"]["def-0"];
                                 };
+                                legacySpecifications: {
+                                    [key: string]: unknown;
+                                } | null;
+                                configurationStatus: "READY" | "LEGACY" | "NEEDS_REVIEW";
+                                configurationIssues: string[];
                                 onHandQty: number;
                                 reservedQty: number;
                                 availableQty: number;
@@ -8523,9 +9288,13 @@ export interface operations {
                 "application/json": {
                     code?: string;
                     name?: string;
+                    productTypeId?: string;
                     itemType?: string;
                     specifications?: {
                         [key: string]: components["schemas"]["def-0"];
+                    };
+                    legacyFieldMappings?: {
+                        [key: string]: string;
                     };
                     /** @enum {string} */
                     unit?: "piece";
@@ -8546,9 +9315,20 @@ export interface operations {
                             code: string;
                             name: string;
                             itemType: string;
+                            productTypeId: string | null;
+                            productType: {
+                                id: string;
+                                code: string;
+                                name: string;
+                            } | null;
                             specifications: {
                                 [key: string]: components["schemas"]["def-0"];
                             };
+                            legacySpecifications: {
+                                [key: string]: unknown;
+                            } | null;
+                            configurationStatus: "READY" | "LEGACY" | "NEEDS_REVIEW";
+                            configurationIssues: string[];
                             onHandQty: number;
                             reservedQty: number;
                             availableQty: number;
@@ -8954,9 +9734,20 @@ export interface operations {
                                 code: string;
                                 name: string;
                                 itemType: string;
+                                productTypeId: string | null;
+                                productType: {
+                                    id: string;
+                                    code: string;
+                                    name: string;
+                                } | null;
                                 specifications: {
                                     [key: string]: components["schemas"]["def-0"];
                                 };
+                                legacySpecifications: {
+                                    [key: string]: unknown;
+                                } | null;
+                                configurationStatus: "READY" | "LEGACY" | "NEEDS_REVIEW";
+                                configurationIssues: string[];
                                 onHandQty: number;
                                 reservedQty: number;
                                 availableQty: number;
@@ -9178,9 +9969,20 @@ export interface operations {
                                 code: string;
                                 name: string;
                                 itemType: string;
+                                productTypeId: string | null;
+                                productType: {
+                                    id: string;
+                                    code: string;
+                                    name: string;
+                                } | null;
                                 specifications: {
                                     [key: string]: components["schemas"]["def-0"];
                                 };
+                                legacySpecifications: {
+                                    [key: string]: unknown;
+                                } | null;
+                                configurationStatus: "READY" | "LEGACY" | "NEEDS_REVIEW";
+                                configurationIssues: string[];
                                 onHandQty: number;
                                 reservedQty: number;
                                 availableQty: number;

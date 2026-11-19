@@ -9,8 +9,8 @@ import type {
   CatalogMediaEntry,
 } from '../../core/repositories/catalog-store.js';
 import { DomainError } from '../../core/shared/domain-error.js';
-import type { ProductInput, ProductPatch, VariantInput, VariantPatch } from './contracts.js';
-import { normalizeDefaultMetadata, normalizeOptionConfig, normalizeVndPrice, notFound, validateMetadataConfig, validateProductMetadata, validatePrintConfig, validateSlug, validateOptionValues } from './rules.js';
+import type { ProductAggregateSave, ProductInput, ProductPatch, VariantInput, VariantPatch } from './contracts.js';
+import { buildStockIdentity, deriveCustomerOptionValues, deriveProductOptionConfig, descriptiveProductMetadata, normalizeDefaultMetadata, normalizeOptionConfig, normalizeVndPrice, notFound, serializeDefaultMetadata, validateMetadataConfig, validateProductMetadata, validatePrintConfig, validateSlug, validateOptionValues } from './rules.js';
 
 function cleanName(value: string, label: string): string {
   const normalized = value.trim();
@@ -47,13 +47,14 @@ async function getProductContext(store: CatalogStore, productTypeId: string, met
   if (!productType) notFound('Product type');
   const defaults = normalizeDefaultMetadata(productType.defaultMetadata);
   const definitions = await store.getMetadataByCodes(defaults.fields);
-  const values = validateProductMetadata(metadata, defaults, definitions);
-  const options = normalizeOptionConfig(optionConfig);
+  const productMetadataRules = defaults.schemaVersion === 2 ? descriptiveProductMetadata(defaults) : defaults;
+  const values = validateProductMetadata(metadata, productMetadataRules, definitions);
+  const options = defaults.schemaVersion === 2 ? { schemaVersion: 1 as const, options: [] } : normalizeOptionConfig(optionConfig);
   return { productType, defaults, definitions, values, options };
 }
 
 function checkedVariant(optionConfig: JsonObject, input: VariantInput) {
-  const { values, key } = validateOptionValues(input.optionValues as JsonObject, optionConfig);
+  const { values, key } = validateOptionValues((input.optionValues ?? {}) as JsonObject, optionConfig);
   const price = normalizeVndPrice(input.price);
   const printConfig = validatePrintConfig(input.printConfig ?? null);
   return {
@@ -70,6 +71,54 @@ function checkedVariant(optionConfig: JsonObject, input: VariantInput) {
   } as const;
 }
 
+function sameRecord(left: JsonObject, right: JsonObject): boolean {
+  return stableJson(left) === stableJson(right);
+}
+
+function toVariantOptionValues(value: JsonObject): Record<string, string> {
+  const result: Record<string, string> = {};
+  for (const [code, choice] of Object.entries(value)) {
+    if (typeof choice !== 'string') throw new DomainError(409, 'INVALID_VARIANT_OPTIONS', 'Conflict', `Stored option “${code}” is not a single selectable value.`);
+    result[code] = choice;
+  }
+  return result;
+}
+
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    return `{${Object.entries(value).sort(([left], [right]) => left.localeCompare(right)).map(([key, item]) => `${JSON.stringify(key)}:${stableJson(item)}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'undefined';
+}
+
+async function checkedVariantForProduct(store: CatalogStore, context: Awaited<ReturnType<typeof getProductContext>>, input: VariantInput) {
+  if (context.defaults.schemaVersion !== 2) return checkedVariant(context.options as unknown as JsonObject, input);
+  if (!input.inventoryItemId) {
+    throw new DomainError(400, 'VARIANT_INVENTORY_REQUIRED', 'Bad Request', 'Choose a physical blank for every V2 product variant.');
+  }
+  const inventory = await store.getInventoryItem(input.inventoryItemId, true);
+  if (!inventory) throw new DomainError(404, 'INVENTORY_ITEM_NOT_FOUND', 'Not Found', 'The linked inventory item was not found.');
+  if (inventory.productTypeId !== context.productType.id) {
+    throw new DomainError(409, 'VARIANT_PRODUCT_TYPE_MISMATCH', 'Conflict', 'The variant blank must use the same Product Type as the product.');
+  }
+  const identity = buildStockIdentity(context.productType.id, context.defaults, context.definitions, inventory.specifications);
+  if (!inventory.stockIdentityKey || identity.identityKey !== inventory.stockIdentityKey) {
+    throw new DomainError(409, 'INVENTORY_IDENTITY_INVALID', 'Conflict', 'The linked blank needs review before it can be used by a product.');
+  }
+  const optionValues = deriveCustomerOptionValues(inventory.specifications, context.defaults, context.definitions);
+  if (input.optionValues && !sameRecord(input.optionValues as JsonObject, optionValues as JsonObject)) {
+    throw new DomainError(400, 'VARIANT_OPTIONS_DERIVED', 'Bad Request', 'Customer options come from the selected blank and cannot be entered separately.');
+  }
+  return checkedVariant(deriveProductOptionConfig(context.defaults, context.definitions, [optionValues]) as unknown as JsonObject, { ...input, optionValues });
+}
+
+function typedProductOptionConfig(context: Awaited<ReturnType<typeof getProductContext>>, variants: Array<{ optionValues: JsonObject | Record<string, string> }>) {
+  return context.defaults.schemaVersion === 2
+    ? deriveProductOptionConfig(context.defaults, context.definitions, variants.map(({ optionValues }) => toVariantOptionValues(optionValues as JsonObject)))
+    : context.options;
+}
+
 async function ensureActiveInventoryMappings(store: CatalogStore, inventoryItemIds: Array<string | null>): Promise<void> {
   const ids = [...new Set(inventoryItemIds.filter((id): id is string => id !== null))].sort();
   for (const id of ids) {
@@ -79,6 +128,15 @@ async function ensureActiveInventoryMappings(store: CatalogStore, inventoryItemI
     }
     if (item.status !== 'ACTIVE') {
       throw new DomainError(409, 'INVENTORY_ITEM_INACTIVE', 'Conflict', 'A variant can only be linked to an active inventory item.');
+    }
+  }
+}
+
+async function lockInventoryMappingsForAggregate(store: CatalogStore, inventoryItemIds: Array<string | null>): Promise<void> {
+  const ids = [...new Set(inventoryItemIds.filter((id): id is string => id !== null))].sort();
+  for (const id of ids) {
+    if (!await store.getInventoryItem(id, true)) {
+      throw new DomainError(404, 'INVENTORY_ITEM_NOT_FOUND', 'Not Found', 'The linked inventory item was not found.');
     }
   }
 }
@@ -175,16 +233,20 @@ export class ProductCatalogService {
     const bundle = await store.getProductBundle(id);
     if (!bundle) notFound('Product');
     const productCount = await store.countProductsByType(bundle.productType.id);
+    const context = await getProductContext(store, bundle.product.productTypeId, bundle.product.metadata, bundle.product.optionConfig);
+    const product = serializeProduct(bundle.product);
+    product.optionConfig = typedProductOptionConfig(context, bundle.variants) as unknown as typeof product.optionConfig;
     return {
-      product: serializeProduct(bundle.product),
+      product,
       productType: {
         id: bundle.productType.id,
         code: bundle.productType.code,
         name: bundle.productType.name,
         description: bundle.productType.description,
-        defaultMetadata: normalizeDefaultMetadata(bundle.productType.defaultMetadata),
+        defaultMetadata: serializeDefaultMetadata(normalizeDefaultMetadata(bundle.productType.defaultMetadata)),
         isActive: bundle.productType.isActive,
         productCount,
+        inventoryItemCount: await store.countInventoryItemsByType(bundle.productType.id),
         createdAt: bundle.productType.createdAt.toISOString(),
         updatedAt: bundle.productType.updatedAt.toISOString(),
       },
@@ -223,7 +285,8 @@ export class ProductCatalogService {
       if (variants.filter(({ isDefault }) => isDefault).length > 1) {
         throw new DomainError(400, 'MULTIPLE_DEFAULT_VARIANTS', 'Bad Request', 'A product can have only one default variant.');
       }
-      const normalizedVariants = variants.map((variant) => checkedVariant(optionConfig, variant));
+      const normalizedVariants = await Promise.all(variants.map((variant) => checkedVariantForProduct(store, context, variant)));
+      const productOptions = typedProductOptionConfig(context, normalizedVariants);
       await ensureActiveInventoryMappings(store, normalizedVariants.map(({ inventoryItemId }) => inventoryItemId));
       const keys = normalizedVariants.map(({ variantKey }) => variantKey);
       if (new Set(keys).size !== keys.length) {
@@ -235,7 +298,7 @@ export class ProductCatalogService {
         slug,
         description: cleanDescription(input.description),
         metadata: context.values,
-        optionConfig: context.options as unknown as JsonObject,
+        optionConfig: productOptions as unknown as JsonObject,
         baseArtworkMediaId: input.baseArtworkMediaId ?? null,
         status: 'DRAFT',
       });
@@ -250,7 +313,7 @@ export class ProductCatalogService {
 
   async update(id: string, input: ProductPatch) {
     return this.store.transaction(async (store) => {
-      const current = await store.getProduct(id);
+      const current = await store.getProduct(id, true);
       if (!current) notFound('Product');
       const productTypeId = input.productTypeId ?? current.productTypeId;
       const metadata = (input.metadata ?? current.metadata) as JsonObject;
@@ -260,17 +323,33 @@ export class ProductCatalogService {
         throw new DomainError(409, 'INACTIVE_PRODUCT_TYPE', 'Conflict', 'Products cannot be moved to an inactive product type.');
       }
       const existingVariants = await store.listVariants(id);
-      for (const variant of existingVariants) {
-        try {
-          validateOptionValues(variant.optionValues, context.options as unknown as JsonObject);
-        } catch {
-          throw new DomainError(409, 'OPTION_CONFIG_IN_USE', 'Conflict', 'The option configuration change would make an existing variant invalid.');
+      let normalizedExisting: Awaited<ReturnType<typeof checkedVariant>>[] = [];
+      if (context.defaults.schemaVersion === 2) {
+        normalizedExisting = await Promise.all(existingVariants.map((variant) => checkedVariantForProduct(store, context, {
+          sku: variant.sku,
+          optionValues: toVariantOptionValues(variant.optionValues),
+          price: variant.price,
+          currency: 'VND',
+          inventoryItemId: variant.inventoryItemId,
+          printConfig: variant.printConfig as Exclude<VariantInput['printConfig'], undefined>,
+          artworkMediaId: variant.artworkMediaId,
+          isDefault: variant.isDefault,
+          status: variant.status as 'ACTIVE' | 'INACTIVE',
+        })));
+      } else {
+        for (const variant of existingVariants) {
+          try {
+            validateOptionValues(variant.optionValues, context.options as unknown as JsonObject);
+          } catch {
+            throw new DomainError(409, 'OPTION_CONFIG_IN_USE', 'Conflict', 'The option configuration change would make an existing variant invalid.');
+          }
         }
       }
+      const options = context.defaults.schemaVersion === 2 ? typedProductOptionConfig(context, normalizedExisting) : context.options;
       const patch: Parameters<CatalogStore['updateProduct']>[1] = {
         productTypeId,
         metadata: context.values,
-        optionConfig: context.options as unknown as JsonObject,
+        optionConfig: options as unknown as JsonObject,
       };
       if (input.name !== undefined) patch.name = cleanName(input.name, 'Product name');
       if (input.slug !== undefined) patch.slug = validateSlug(input.slug, 'Product slug');
@@ -283,6 +362,121 @@ export class ProductCatalogService {
         if (issues.length > 0) {
           throw new DomainError(409, 'ACTIVE_PRODUCT_INVALID', 'Conflict', 'The update would make the active product invalid.', { violations: issues });
         }
+      }
+      return this.getAdminFrom(store, id);
+    });
+  }
+
+  async saveAggregate(id: string, input: ProductAggregateSave) {
+    return this.store.transaction(async (store) => {
+      const current = await store.getProduct(id, true);
+      if (!current) notFound('Product');
+      const productTypeId = input.productTypeId;
+      const metadata = (input.metadata ?? current.metadata) as JsonObject;
+      const context = await getProductContext(store, productTypeId, metadata, current.optionConfig);
+      if (productTypeId !== current.productTypeId && !context.productType.isActive) {
+        throw new DomainError(409, 'INACTIVE_PRODUCT_TYPE', 'Conflict', 'Products cannot be moved to an inactive product type.');
+      }
+      const existingVariants = await store.listVariants(id);
+      const existingById = new Map(existingVariants.map((variant) => [variant.id, variant]));
+      const existingBySku = new Map(existingVariants.map((variant) => [variant.sku.toUpperCase(), variant]));
+      await lockInventoryMappingsForAggregate(store, input.variants.map(({ inventoryItemId }) => inventoryItemId));
+      const prepared = await Promise.all(input.variants.map(async (draft) => {
+        const existing = draft.id ? existingById.get(draft.id) : existingBySku.get(draft.sku.trim().toUpperCase());
+        if (draft.id && !existing) notFound('Variant');
+        const printConfig = draft.printConfig !== undefined ? draft.printConfig : existing ? existing.printConfig as Exclude<VariantInput['printConfig'], undefined> : null;
+        const artworkMediaId = draft.artworkMediaId !== undefined ? draft.artworkMediaId : existing?.artworkMediaId ?? null;
+        const optionValues = draft.optionValues ?? (existing ? toVariantOptionValues(existing.optionValues) : undefined);
+        const variantInput: VariantInput = {
+          sku: draft.sku,
+          price: draft.price,
+          inventoryItemId: draft.inventoryItemId,
+          printConfig,
+          artworkMediaId,
+          isDefault: draft.isDefault,
+          status: draft.status,
+          ...(draft.currency ? { currency: draft.currency } : {}),
+          ...(optionValues ? { optionValues } : {}),
+        };
+        const value = await checkedVariantForProduct(store, context, variantInput);
+        return { draft, existing: existing ?? null, value };
+      }));
+      const matchedExistingIds = new Set(prepared.flatMap(({ existing }) => existing ? [existing.id] : []));
+      if (matchedExistingIds.size !== existingVariants.length || matchedExistingIds.size !== prepared.filter(({ existing }) => existing).length) {
+        throw new DomainError(400, 'VARIANTS_MUST_BE_EXPLICITLY_RETIRED', 'Bad Request', 'Keep every existing variant in the save and mark removed combinations inactive. Variant history is retained.');
+      }
+      if (prepared.filter(({ value }) => value.isDefault && value.status === 'ACTIVE').length > 1) {
+        throw new DomainError(400, 'MULTIPLE_DEFAULT_VARIANTS', 'Bad Request', 'A product can have only one active default variant.');
+      }
+      const keys = prepared.map(({ value }) => value.variantKey);
+      if (new Set(keys).size !== keys.length) {
+        throw new DomainError(409, 'DUPLICATE_VARIANT_OPTIONS', 'Conflict', 'This option combination appears more than once.');
+      }
+      await ensureAssignableCategories(store, assignments(input.categories));
+      await ensureActiveInventoryMappings(store, prepared.filter(({ value }) => value.status === 'ACTIVE').map(({ value }) => value.inventoryItemId));
+      const productOptions = typedProductOptionConfig(context, prepared.map(({ value }) => value));
+      const name = cleanName(input.name, 'Product name');
+      const slug = validateSlug(input.slug, 'Product slug');
+      const description = cleanDescription(input.description !== undefined ? input.description : current.description);
+      const baseArtworkMediaId = input.baseArtworkMediaId !== undefined ? input.baseArtworkMediaId : current.baseArtworkMediaId;
+      const categoryAssignments = assignments(input.categories);
+
+      if (current.updatedAt.toISOString() !== input.expectedUpdatedAt) {
+        const currentBundle = await store.getProductBundle(id);
+        const categoriesMatch = currentBundle && stableJson(currentBundle.categories.map(({ id: categoryId, isPrimary }) => ({ categoryId, isPrimary })).sort((a, b) => a.categoryId.localeCompare(b.categoryId))) ===
+          stableJson(categoryAssignments.slice().sort((a, b) => a.categoryId.localeCompare(b.categoryId)));
+        const productMatches = current.productTypeId === productTypeId && current.name === name && current.slug === slug && current.description === description &&
+          stableJson(current.metadata) === stableJson(context.values) && current.baseArtworkMediaId === baseArtworkMediaId;
+        const variantsMatch = currentBundle && currentBundle.variants.length === prepared.length && prepared.every(({ value, existing: matched }) => {
+          const item = matched ?? currentBundle.variants.find((variant) => variant.sku.toUpperCase() === value.sku.toUpperCase());
+          return item !== undefined && item.sku === value.sku && item.optionValues && stableJson(item.optionValues) === stableJson(value.optionValues) &&
+            item.variantKey.trim() === value.variantKey && item.price === value.price && item.currency.trim() === value.currency &&
+            item.inventoryItemId === value.inventoryItemId && stableJson(item.printConfig) === stableJson(value.printConfig) &&
+            item.artworkMediaId === value.artworkMediaId && item.isDefault === value.isDefault && item.status === value.status;
+        });
+        if (productMatches && categoriesMatch && variantsMatch) return this.getAdminFrom(store, id);
+        throw new DomainError(409, 'STALE_PRODUCT_EDIT', 'Conflict', 'This product changed after the form was opened. Reload it and review the latest values before saving.');
+      }
+
+      const updated = await store.updateProduct(id, {
+        productTypeId,
+        name,
+        slug,
+        description,
+        metadata: context.values,
+        optionConfig: productOptions as unknown as JsonObject,
+        baseArtworkMediaId,
+      });
+      if (!updated) notFound('Product');
+      await store.replaceProductCategories(id, categoryAssignments);
+      for (const { existing, value } of prepared) {
+        const fields = {
+          sku: value.sku,
+          optionValues: value.optionValues as unknown as JsonObject,
+          variantKey: value.variantKey,
+          price: value.price,
+          currency: value.currency,
+          inventoryItemId: value.inventoryItemId,
+          printConfig: value.printConfig,
+          artworkMediaId: value.artworkMediaId,
+          status: value.status,
+        };
+        if (existing) {
+          const updatedVariant = await store.updateVariant(id, existing.id, fields);
+          if (!updatedVariant) notFound('Variant');
+        } else {
+          await store.createVariant({ productId: id, ...fields, isDefault: false });
+        }
+      }
+      await store.clearDefaultVariants(id);
+      const defaultIndex = prepared.findIndex(({ value }) => value.isDefault && value.status === 'ACTIVE');
+      if (defaultIndex >= 0) {
+        const defaultVariantId = prepared[defaultIndex]!.existing?.id ?? (await store.listVariants(id)).find((variant) => variant.sku === prepared[defaultIndex]!.value.sku)?.id;
+        if (!defaultVariantId || !await store.setVariantDefault(id, defaultVariantId)) notFound('Default variant');
+      }
+      if (current.status === 'ACTIVE') {
+        const issues = await this.publishViolations(store, updated);
+        if (issues.length > 0) throw new DomainError(409, 'ACTIVE_PRODUCT_INVALID', 'Conflict', 'The aggregate save would make the active product invalid.', { violations: issues });
       }
       return this.getAdminFrom(store, id);
     });
@@ -308,10 +502,13 @@ export class ProductCatalogService {
     return this.store.transaction(async (store) => {
       const product = await store.getProduct(productId);
       if (!product) notFound('Product');
-      const variant = checkedVariant(product.optionConfig, input);
+      const context = await getProductContext(store, product.productTypeId, product.metadata, product.optionConfig);
+      const variant = await checkedVariantForProduct(store, context, input);
       await ensureActiveInventoryMappings(store, [variant.inventoryItemId]);
       if (variant.isDefault) await store.clearDefaultVariants(productId);
       const created = await store.createVariant({ productId, ...variant });
+      const options = typedProductOptionConfig(context, await store.listVariants(productId));
+      await store.updateProduct(productId, { optionConfig: options as unknown as JsonObject });
       if (product.status === 'ACTIVE') {
         const issues = await this.publishViolations(store, product);
         if (issues.length > 0) throw new DomainError(409, 'ACTIVE_PRODUCT_INVALID', 'Conflict', 'The variant would make the active product invalid.', { violations: issues });
@@ -326,8 +523,24 @@ export class ProductCatalogService {
       if (!product) notFound('Product');
       const current = await store.getVariant(productId, variantId);
       if (!current) notFound('Variant');
-      const optionValues = input.optionValues ?? current.optionValues;
-      const checked = validateOptionValues(optionValues, product.optionConfig);
+      const context = await getProductContext(store, product.productTypeId, product.metadata, product.optionConfig);
+      let checked: { values: Record<string, string>; key: string };
+      if (context.defaults.schemaVersion === 2) {
+        const checkedTyped = await checkedVariantForProduct(store, context, {
+          sku: input.sku ?? current.sku,
+          optionValues: input.optionValues ?? toVariantOptionValues(current.optionValues),
+          price: input.price ?? current.price,
+          currency: input.currency ?? 'VND',
+          inventoryItemId: input.inventoryItemId !== undefined ? input.inventoryItemId : current.inventoryItemId,
+          printConfig: input.printConfig !== undefined ? input.printConfig : current.printConfig as Exclude<VariantInput['printConfig'], undefined>,
+          artworkMediaId: input.artworkMediaId !== undefined ? input.artworkMediaId : current.artworkMediaId,
+          isDefault: current.isDefault,
+          status: input.status ?? current.status as 'ACTIVE' | 'INACTIVE',
+        });
+        checked = { values: checkedTyped.optionValues, key: checkedTyped.variantKey };
+      } else {
+        checked = validateOptionValues((input.optionValues ?? current.optionValues) as JsonObject, product.optionConfig);
+      }
       const patch: Parameters<CatalogStore['updateVariant']>[2] = {
         optionValues: checked.values,
         variantKey: checked.key,
@@ -342,6 +555,8 @@ export class ProductCatalogService {
       if (input.status !== undefined) patch.status = input.status;
       const updated = await store.updateVariant(productId, variantId, patch);
       if (!updated) notFound('Variant');
+      const options = typedProductOptionConfig(context, await store.listVariants(productId));
+      await store.updateProduct(productId, { optionConfig: options as unknown as JsonObject });
       if (product.status === 'ACTIVE') {
         const issues = await this.publishViolations(store, product);
         if (issues.length > 0) throw new DomainError(409, 'ACTIVE_PRODUCT_INVALID', 'Conflict', 'The update would make the active product invalid.', { violations: issues });
@@ -430,8 +645,9 @@ export class ProductCatalogService {
     if (!product || product.status !== 'ACTIVE') notFound('Product');
     const bundle = await this.store.getProductBundle(product.id, true);
     if (!bundle) notFound('Product');
-    const defaults = normalizeDefaultMetadata(bundle.productType.defaultMetadata);
-    const definitions = await this.store.getMetadataByCodes(defaults.fields);
+    const typeDefaults = normalizeDefaultMetadata(bundle.productType.defaultMetadata);
+    const defaults = typeDefaults.schemaVersion === 2 ? descriptiveProductMetadata(typeDefaults) : typeDefaults;
+    const definitions = await this.store.getMetadataByCodes(typeDefaults.fields);
     const values = validateProductMetadata(bundle.product.metadata, defaults, definitions);
     const metadata = defaults.fields.flatMap((code) => {
       const value = values[code];
@@ -446,8 +662,31 @@ export class ProductCatalogService {
         ...(config.unit ? { unit: config.unit } : {}),
       }];
     });
-    const activeVariants = bundle.variants.filter((variant) => variant.status === 'ACTIVE');
     const mediaStorage = this.mediaStorage;
+    const publicVariants = await Promise.all(bundle.variants.map(async (variant) => {
+      const inventory = variant.inventoryItemId ? await this.store.getInventoryItem(variant.inventoryItemId) : null;
+      const activeVariant = variant.status === 'ACTIVE';
+      const availability = !activeVariant || !inventory || inventory.status !== 'ACTIVE'
+        ? 'UNAVAILABLE' as const
+        : inventory.onHandQty - inventory.reservedQty > 0 ? 'AVAILABLE' as const : 'OUT_OF_STOCK' as const;
+      return {
+        id: variant.id,
+        sku: activeVariant ? variant.sku : null,
+        optionValues: variant.optionValues,
+        price: activeVariant ? variant.price : null,
+        currency: activeVariant ? variant.currency.trim() as 'VND' : null,
+        isDefault: variant.isDefault,
+        status: variant.status as 'ACTIVE' | 'INACTIVE',
+        availability,
+        media: activeVariant && mediaStorage
+          ? bundle.variantMedia.filter((entry) => entry.variantId === variant.id && isPublicProductMedia(entry))
+              .map((entry) => serializePublicMedia(entry, mediaStorage))
+          : [],
+      };
+    }));
+    const publicOptionConfig = typeDefaults.schemaVersion === 2
+      ? deriveProductOptionConfig(typeDefaults, definitions, bundle.variants.map(({ optionValues }) => toVariantOptionValues(optionValues)))
+      : normalizeOptionConfig(bundle.product.optionConfig);
     return {
       id: bundle.product.id,
       name: bundle.product.name,
@@ -457,19 +696,8 @@ export class ProductCatalogService {
       productType: { id: bundle.productType.id, code: bundle.productType.code, name: bundle.productType.name },
       categories: bundle.categories.map(({ id, name, slug }) => ({ id, name, slug })),
       metadata,
-      optionConfig: normalizeOptionConfig(bundle.product.optionConfig),
-      variants: activeVariants.map((variant) => ({
-        id: variant.id,
-        sku: variant.sku,
-        optionValues: variant.optionValues,
-        price: variant.price,
-        currency: variant.currency.trim(),
-        isDefault: variant.isDefault,
-        media: mediaStorage
-          ? bundle.variantMedia.filter((entry) => entry.variantId === variant.id && isPublicProductMedia(entry))
-              .map((entry) => serializePublicMedia(entry, mediaStorage))
-          : [],
-      })),
+      optionConfig: publicOptionConfig,
+      variants: publicVariants,
       media: mediaStorage
         ? bundle.media.filter(isPublicProductMedia).map((entry) => serializePublicMedia(entry, mediaStorage))
         : [],
@@ -485,11 +713,12 @@ export class ProductCatalogService {
       if (error instanceof DomainError) violations.push(error.message);
       else violations.push('Product name or slug could not be validated.');
     }
-    const productType = await store.getProductType(product.productTypeId);
-    if (!productType || !productType.isActive) violations.push('Select an active product type.');
+    const productTypeRow = await store.getProductType(product.productTypeId);
+    if (!productTypeRow || !productTypeRow.isActive) violations.push('Select an active product type.');
     try {
-      if (productType) {
-        const defaults = normalizeDefaultMetadata(productType.defaultMetadata);
+      if (productTypeRow) {
+        const normalized = normalizeDefaultMetadata(productTypeRow.defaultMetadata);
+        const defaults = normalized.schemaVersion === 2 ? descriptiveProductMetadata(normalized) : normalized;
         const definitions = await store.getMetadataByCodes(defaults.fields);
         validateProductMetadata(product.metadata, defaults, definitions);
       }
@@ -508,14 +737,32 @@ export class ProductCatalogService {
     if (active.length === 0) violations.push('Add at least one active variant.');
     const defaults = active.filter((variant) => variant.isDefault);
     if (defaults.length !== 1) violations.push('Choose exactly one active default variant.');
+    const typeDefaults = productTypeRow ? normalizeDefaultMetadata(productTypeRow.defaultMetadata) : null;
+    const definitions = typeDefaults ? await store.getMetadataByCodes(typeDefaults.fields) : [];
+    const optionConfig = typeDefaults?.schemaVersion === 2
+      ? deriveProductOptionConfig(typeDefaults, definitions, variants.map(({ optionValues }) => toVariantOptionValues(optionValues))) as unknown as JsonObject
+      : product.optionConfig;
     for (const variant of active) {
       try {
-        validateOptionValues(variant.optionValues, product.optionConfig);
+        validateOptionValues(variant.optionValues, optionConfig);
         normalizeVndPrice(variant.price);
       } catch (error) {
         if (error instanceof DomainError) violations.push(`Variant ${variant.sku}: ${error.message}`);
       }
       if (variant.currency.trim() !== 'VND') violations.push(`Variant ${variant.sku}: use VND currency.`);
+      if (typeDefaults?.schemaVersion === 2) {
+        try {
+          if (!variant.inventoryItemId) throw new DomainError(409, 'VARIANT_INVENTORY_REQUIRED', 'Conflict', 'Choose a physical blank.');
+          const item = await store.getInventoryItem(variant.inventoryItemId);
+          if (!item || item.productTypeId !== product.productTypeId || item.status !== 'ACTIVE') throw new DomainError(409, 'VARIANT_INVENTORY_INVALID', 'Conflict', 'Choose an active blank of this Product Type.');
+          const identity = buildStockIdentity(product.productTypeId, typeDefaults, definitions, item.specifications);
+          if (identity.identityKey !== item.stockIdentityKey) throw new DomainError(409, 'INVENTORY_IDENTITY_INVALID', 'Conflict', 'Review the blank identity.');
+          const derivedValues = deriveCustomerOptionValues(item.specifications, typeDefaults, definitions);
+          if (!sameRecord(variant.optionValues, derivedValues as JsonObject)) throw new DomainError(409, 'VARIANT_OPTIONS_DERIVED', 'Conflict', 'The variant options no longer match its selected blank.');
+        } catch (error) {
+          violations.push(`Variant ${variant.sku}: ${error instanceof DomainError ? error.message : 'The selected blank is not compatible.'}`);
+        }
+      }
     }
     return [...new Set(violations)];
   }

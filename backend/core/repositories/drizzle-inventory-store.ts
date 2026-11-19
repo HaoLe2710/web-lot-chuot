@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, ilike, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, count, desc, eq, ilike, ne, or, sql, type SQL } from 'drizzle-orm';
 import type { DatabaseClient } from '../database/client.js';
 import { inventoryItems, orderItems, productVariants, products, stockMovements, stockReservations, users } from '../database/schema/tables.js';
 import { createEntityId } from '../ids/entity-id.js';
@@ -20,6 +20,11 @@ function itemConditions(query: InventoryItemPageQuery): SQL[] {
   const conditions: SQL[] = [];
   if (query.status) conditions.push(eq(inventoryItems.status, query.status));
   if (query.itemType) conditions.push(eq(inventoryItems.itemType, query.itemType));
+  if (query.productTypeId) conditions.push(eq(inventoryItems.productTypeId, query.productTypeId));
+  if (query.specificationCode && query.specificationValue !== undefined) {
+    const specValue = sql`${inventoryItems.specifications}->${query.specificationCode}`;
+    conditions.push(sql`CASE WHEN jsonb_typeof(${specValue}) = 'array' THEN ${specValue} @> jsonb_build_array(to_jsonb(${query.specificationValue}::text)) ELSE ${inventoryItems.specifications}->>${query.specificationCode} = ${query.specificationValue} END`);
+  }
   if (query.search) {
     const search = `%${escapeLike(query.search)}%`;
     conditions.push(or(ilike(inventoryItems.code, search), ilike(inventoryItems.name, search))!);
@@ -67,6 +72,20 @@ class DrizzleInventoryStore implements InventoryStore {
     return row ?? null;
   }
 
+  async getItemByIdentity(productTypeId: string, stockIdentityKey: string, excludeId?: string) {
+    const conditions: SQL[] = [eq(inventoryItems.productTypeId, productTypeId), eq(inventoryItems.stockIdentityKey, stockIdentityKey)];
+    if (excludeId) conditions.push(ne(inventoryItems.id, excludeId));
+    const [row] = await this.db.select().from(inventoryItems).where(and(...conditions)).limit(1);
+    return row ?? null;
+  }
+
+  async listIdentityCandidates(productTypeId: string, excludeId?: string, limit = 101) {
+    const conditions: SQL[] = [eq(inventoryItems.productTypeId, productTypeId)];
+    if (excludeId) conditions.push(ne(inventoryItems.id, excludeId));
+    return this.db.select().from(inventoryItems).where(and(...conditions))
+      .orderBy(asc(inventoryItems.code)).limit(Math.min(Math.max(limit, 1), 250));
+  }
+
   async createItem(input: InventoryItemInput) {
     const [row] = await this.db.insert(inventoryItems).values({
       id: createEntityId('inv'),
@@ -77,7 +96,7 @@ class DrizzleInventoryStore implements InventoryStore {
     return row;
   }
 
-  async updateItem(id: string, input: Partial<Pick<typeof inventoryItems.$inferSelect, 'code' | 'name' | 'itemType' | 'specifications' | 'unit' | 'status'>>) {
+  async updateItem(id: string, input: Partial<Pick<typeof inventoryItems.$inferSelect, 'code' | 'name' | 'itemType' | 'productTypeId' | 'specifications' | 'legacySpecifications' | 'stockIdentityKey' | 'unit' | 'status'>>) {
     const [row] = await this.db.update(inventoryItems).set({ ...input, updatedAt: new Date() })
       .where(eq(inventoryItems.id, id)).returning();
     return row ?? null;
@@ -112,6 +131,18 @@ class DrizzleInventoryStore implements InventoryStore {
   async countLinkedVariants(id: string) {
     const [result] = await this.db.select({ total: count() }).from(productVariants)
       .where(eq(productVariants.inventoryItemId, id));
+    return result?.total ?? 0;
+  }
+
+  async countMovements(id: string) {
+    const [result] = await this.db.select({ total: count() }).from(stockMovements)
+      .where(eq(stockMovements.inventoryItemId, id));
+    return result?.total ?? 0;
+  }
+
+  async countReservations(id: string) {
+    const [result] = await this.db.select({ total: count() }).from(stockReservations)
+      .where(eq(stockReservations.inventoryItemId, id));
     return result?.total ?? 0;
   }
 

@@ -157,7 +157,7 @@ export async function runApiStartup(
       ]);
       const catalogStore = createDrizzleCatalogStore(database.db);
       identityStore = createDrizzleIdentityStore(database.db);
-      inventory = new InventoryService(createDrizzleInventoryStore(database.db));
+      inventory = new InventoryService(createDrizzleInventoryStore(database.db), catalogStore);
       const { ProductMediaService } = await import('../ecommerce/catalog/product-media-service.js');
       const { MediaPathResolver } = await import('../core/shared/media-path-resolver.js');
       productMedia = new ProductMediaService(

@@ -4,11 +4,14 @@ import { DomainError } from '../../core/shared/domain-error.js';
 import type { CategoryInput, CategoryPatch, MetadataInput, MetadataPatch, ProductTypeInput, ProductTypePatch } from './contracts.js';
 import {
   conflict,
+  descriptiveProductMetadata,
   normalizeDefaultMetadata,
+  serializeDefaultMetadata,
   notFound,
   validateCode,
   validateDefaultMetadata,
   validateMetadataConfig,
+  buildStockIdentity,
   validateProductMetadata,
   validateSlug,
 } from './rules.js';
@@ -59,17 +62,18 @@ export class TaxonomyService {
     const counts = await this.store.productCountsByType(result.items.map(({ id }) => id));
     const countByType = new Map(counts.map(({ productTypeId, count }) => [productTypeId, count]));
     return {
-      data: result.items.map((item) => ({
+      data: await Promise.all(result.items.map(async (item) => ({
         id: item.id,
         code: item.code,
         name: item.name,
         description: item.description,
-        defaultMetadata: normalizeDefaultMetadata(item.defaultMetadata),
+        defaultMetadata: serializeDefaultMetadata(normalizeDefaultMetadata(item.defaultMetadata)),
         isActive: item.isActive,
         productCount: countByType.get(item.id) ?? 0,
+        inventoryItemCount: await this.store.countInventoryItemsByType(item.id),
         createdAt: timestamp(item.createdAt),
         updatedAt: timestamp(item.updatedAt),
-      })),
+      }))),
       total: result.total,
     };
   }
@@ -82,9 +86,10 @@ export class TaxonomyService {
       code: item.code,
       name: item.name,
       description: item.description,
-      defaultMetadata: normalizeDefaultMetadata(item.defaultMetadata),
+      defaultMetadata: serializeDefaultMetadata(normalizeDefaultMetadata(item.defaultMetadata)),
       isActive: item.isActive,
       productCount: await this.store.countProductsByType(item.id),
+      inventoryItemCount: await this.store.countInventoryItemsByType(item.id),
       createdAt: timestamp(item.createdAt),
       updatedAt: timestamp(item.updatedAt),
     };
@@ -97,7 +102,7 @@ export class TaxonomyService {
       code,
       name: normalizeName(input.name, 'Product type name'),
       description: normalizeDescription(input.description),
-      defaultMetadata: defaultMetadata as unknown as JsonValue,
+      defaultMetadata: serializeDefaultMetadata(defaultMetadata) as unknown as JsonValue,
       isActive: true,
     });
     return this.getProductType(row.id);
@@ -113,14 +118,38 @@ export class TaxonomyService {
       const defaults = await validateProductTypeDefaults(this.store, input.defaultMetadata as JsonObject);
       const products = await this.store.productsForType(id);
       const definitions = await this.store.getMetadataByCodes(defaults.fields);
+      const inventoryItems = await this.store.inventorySpecificationsForType(id);
+      for (const item of inventoryItems) {
+        if (!item.stockIdentityKey) conflict('PRODUCT_TYPE_SCHEMA_IN_USE', 'This Product Type has legacy inventory items without a verified stock identity. Review and map them before changing its attribute rules.');
+        try {
+          const { identityKey } = buildStockIdentity(id, defaults, definitions, item.specifications);
+          if (identityKey !== item.stockIdentityKey) conflict('PRODUCT_TYPE_IDENTITY_IN_USE', 'This Product Type change would alter a physical stock identity. Create a new Product Type and migrate items explicitly.');
+        } catch {
+          conflict('PRODUCT_TYPE_SCHEMA_IN_USE', 'This Product Type change would make an existing inventory item invalid. Review its attributes first.');
+        }
+      }
       for (const product of products) {
         try {
-          validateProductMetadata(product.metadata, defaults, definitions);
+          const productDefaults = defaults.schemaVersion === 2 ? descriptiveProductMetadata(defaults) : defaults;
+          validateProductMetadata(product.metadata, productDefaults, definitions);
+          if (defaults.schemaVersion === 2) {
+            for (const variant of await this.store.listVariants(product.id)) {
+              if (!variant.inventoryItemId) conflict('PRODUCT_TYPE_VARIANT_IN_USE', 'A V2 product variant must stay linked to an inventory item.');
+              const inventory = await this.store.getInventoryItem(variant.inventoryItemId);
+              if (!inventory || inventory.productTypeId !== id) conflict('PRODUCT_TYPE_VARIANT_IN_USE', 'A V2 product variant must stay linked to an inventory item of the same Product Type.');
+              // Option congruence is validated when a product is saved; preserving the existing
+              // stored option snapshot here prevents a type edit from silently rewriting a SKU.
+              const selectable = defaults.attributes.filter(({ roles }) => roles.includes('customer_selectable')).map(({ code }) => code);
+              if (selectable.some((code) => String(inventory.specifications[code]) !== variant.optionValues[code])) {
+                conflict('PRODUCT_TYPE_OPTIONS_IN_USE', 'This Product Type change would make an existing product variant disagree with its linked blank.');
+              }
+            }
+          }
         } catch {
           conflict('The product type metadata change would make an existing product invalid.', 'METADATA_IN_USE');
         }
       }
-      patch.defaultMetadata = defaults as unknown as JsonValue;
+      patch.defaultMetadata = (serializeDefaultMetadata(defaults) as unknown) as JsonValue;
     }
     if (input.isActive !== undefined) {
       if (!input.isActive && await this.store.countActiveProductsByType(id) > 0) {
@@ -190,8 +219,8 @@ export class TaxonomyService {
       patch.config = config as unknown as JsonObject;
     }
     if (input.isActive !== undefined) {
-      if (!input.isActive && usage.productTypes + usage.products > 0) {
-        conflict('This metadata definition is referenced by products or product types and cannot be deactivated.', 'METADATA_IN_USE');
+      if (!input.isActive && usage.productTypes + usage.products + usage.inventoryItems > 0) {
+        conflict('This metadata definition is referenced by products, product types, or inventory items and cannot be deactivated.', 'METADATA_IN_USE');
       }
       patch.isActive = input.isActive;
     }
@@ -201,8 +230,11 @@ export class TaxonomyService {
   }
 
   private async assertConfigCompatible(code: string, dataType: MetadataInput['dataType'], config: MetadataInput['config']) {
-    const productTypes = await this.store.listProductTypes({ page: 1, pageSize: 100, includeInactive: true });
-    for (const productType of productTypes.items) {
+    let page = 1;
+    let productTypes: Awaited<ReturnType<CatalogStore['listProductTypes']>>;
+    do {
+      productTypes = await this.store.listProductTypes({ page, pageSize: PAGE_SIZE_LIMIT, includeInactive: true });
+      for (const productType of productTypes.items) {
       const defaults = normalizeDefaultMetadata(productType.defaultMetadata);
       if (!defaults.fields.includes(code)) continue;
       const definitions = await this.store.getMetadataByCodes(defaults.fields);
@@ -214,7 +246,18 @@ export class TaxonomyService {
           conflict('The metadata change would make an existing product invalid.', 'METADATA_IN_USE');
         }
       }
-    }
+      for (const item of await this.store.inventorySpecificationsForType(productType.id)) {
+        try {
+          if (!item.stockIdentityKey) throw new Error('Legacy identity is missing.');
+          const identity = buildStockIdentity(productType.id, defaults, changed, item.specifications);
+          if (identity.identityKey !== item.stockIdentityKey) throw new Error('Identity key would change.');
+        } catch {
+          conflict('The metadata change would make existing physical stock invalid or change its identity.', 'METADATA_IN_USE');
+        }
+      }
+      }
+      page += 1;
+    } while (productTypes.items.length === PAGE_SIZE_LIMIT);
   }
 
   async listCategories(query: ReturnType<typeof normalizePageQuery>) {

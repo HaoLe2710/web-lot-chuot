@@ -45,8 +45,51 @@ describe('product publish policy', () => {
     expect(transactionStore.setProductStatus).not.toHaveBeenCalled();
   });
 
+  it('locks aggregate inventory mappings in deterministic order before validating variants', async () => {
+    const updatedAt = new Date('2026-11-18T10:00:00Z');
+    const product = {
+      id: 'prd_aggregate_lock_test', productTypeId: 'pty_aggregate_lock_test', name: 'Test product', slug: 'test-product',
+      description: null, metadata: {}, optionConfig: { schemaVersion: 1, options: [{ code: 'color', label: 'Color', values: ['black', 'white'], required: true }] }, baseArtworkMediaId: null,
+      status: 'DRAFT', createdAt: updatedAt, updatedAt,
+    };
+    const getInventoryItem = vi.fn(async (id: string) => ({ id, status: 'ACTIVE' }));
+    const updateProduct = vi.fn().mockRejectedValue(new Error('stop after lock-order check'));
+    const store = {
+      getProduct: vi.fn().mockResolvedValue(product),
+      getProductType: vi.fn().mockResolvedValue({
+        id: product.productTypeId, isActive: true, defaultMetadata: { schemaVersion: 1, fields: [] },
+      }),
+      getMetadataByCodes: vi.fn().mockResolvedValue([]),
+      listVariants: vi.fn().mockResolvedValue([]),
+      getInventoryItem,
+      getCategoriesByIds: vi.fn().mockResolvedValue([]),
+      updateProduct,
+      replaceProductCategories: vi.fn(),
+      createVariant: vi.fn(),
+    } as unknown as CatalogStore;
+    const service = new ProductCatalogService({
+      ...store,
+      transaction: async <T>(work: (transaction: CatalogStore) => Promise<T>) => work(store),
+    } as CatalogUnitOfWork);
+
+    await expect(service.saveAggregate(product.id, {
+      expectedUpdatedAt: updatedAt.toISOString(),
+      productTypeId: product.productTypeId,
+      name: product.name,
+      slug: product.slug,
+      categories: [],
+      variants: [
+        { sku: 'SKU-Z', optionValues: { color: 'black' }, price: '100000', inventoryItemId: 'inv_z', isDefault: true, status: 'ACTIVE' },
+        { sku: 'SKU-A', optionValues: { color: 'white' }, price: '100000', inventoryItemId: 'inv_a', isDefault: false, status: 'ACTIVE' },
+      ],
+    })).rejects.toThrow('stop after lock-order check');
+
+    expect(getInventoryItem.mock.calls.slice(0, 2).map(([id]) => id)).toEqual(['inv_a', 'inv_z']);
+    expect(store.createVariant).not.toHaveBeenCalled();
+  });
+
   it('requires a linked inventory item to exist and be active', async () => {
-    const product = { id: 'prd_mapping_test', status: 'DRAFT', optionConfig: { schemaVersion: 1, options: [] } };
+    const product = { id: 'prd_mapping_test', productTypeId: 'pty_mapping_type', metadata: {}, status: 'DRAFT', optionConfig: { schemaVersion: 1, options: [] } };
     const variantRow = {
       id: 'var_mapping_test', productId: product.id, sku: 'TEST-MAP', optionValues: {},
       variantKey: 'a'.repeat(64), price: '100000.00', currency: 'VND', inventoryItemId: 'inv_mapping_test',
@@ -57,9 +100,13 @@ describe('product publish policy', () => {
     for (const linkedItem of [null, { id: 'inv_mapping_test', status: 'INACTIVE' }]) {
       const store = {
         getProduct: vi.fn().mockResolvedValue(product),
+        getProductType: vi.fn().mockResolvedValue({ id: 'pty_mapping_type', isActive: true, defaultMetadata: { schemaVersion: 1, fields: [] } }),
+        getMetadataByCodes: vi.fn().mockResolvedValue([]),
         getInventoryItem: vi.fn().mockResolvedValue(linkedItem),
         createVariant: vi.fn().mockResolvedValue(variantRow),
         clearDefaultVariants: vi.fn(),
+        listVariants: vi.fn().mockResolvedValue([variantRow]),
+        updateProduct: vi.fn().mockResolvedValue(product),
       } as unknown as CatalogStore;
       const service = new ProductCatalogService({
         ...store,
@@ -74,9 +121,13 @@ describe('product publish policy', () => {
 
     const activeStore = {
       getProduct: vi.fn().mockResolvedValue(product),
+      getProductType: vi.fn().mockResolvedValue({ id: 'pty_mapping_type', isActive: true, defaultMetadata: { schemaVersion: 1, fields: [] } }),
+      getMetadataByCodes: vi.fn().mockResolvedValue([]),
       getInventoryItem: vi.fn().mockResolvedValue({ id: 'inv_mapping_test', status: 'ACTIVE' }),
       createVariant: vi.fn().mockResolvedValue(variantRow),
       clearDefaultVariants: vi.fn(),
+      listVariants: vi.fn().mockResolvedValue([variantRow]),
+      updateProduct: vi.fn().mockResolvedValue(product),
     } as unknown as CatalogStore;
     const activeService = new ProductCatalogService({
       ...activeStore,

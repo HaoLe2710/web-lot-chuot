@@ -46,6 +46,7 @@ const suffix = randomUUID().replaceAll('-', '');
 const ids = {
   productType: createEntityId('pty'),
   inventory: createEntityId('inv'),
+  identityInventory: createEntityId('inv'),
   productA: createEntityId('prd'),
   productB: createEntityId('prd'),
   variantA: createEntityId('var'),
@@ -250,11 +251,11 @@ async function cleanupFixtures(): Promise<void> {
   await pool.query('DELETE FROM products WHERE id = ANY($1::varchar[])', [
     [ids.productA, ids.productB],
   ]);
-  await pool.query('DELETE FROM product_types WHERE id = $1', [ids.productType]);
   await pool.query('DELETE FROM media_assets WHERE id = ANY($1::varchar[])', [
     [ids.media, ids.sourceMedia, ids.previewMedia],
   ]);
-  await pool.query('DELETE FROM inventory_items WHERE id = $1', [ids.inventory]);
+  await pool.query('DELETE FROM inventory_items WHERE id = ANY($1::varchar[])', [[ids.inventory, ids.identityInventory]]);
+  await pool.query('DELETE FROM product_types WHERE id = $1', [ids.productType]);
   await pool.query('DELETE FROM users WHERE id = $1', [ids.reviewer]);
 }
 
@@ -264,7 +265,7 @@ async function verifyNoFixturesRemain(): Promise<void> {
   const result = await pool.query<{ residual_count: string }>(
     'SELECT (' +
       '(SELECT count(*) FROM product_types WHERE id = $1) + ' +
-      '(SELECT count(*) FROM inventory_items WHERE id = $2) + ' +
+      '(SELECT count(*) FROM inventory_items WHERE id = ANY($2::varchar[])) + ' +
       '(SELECT count(*) FROM products WHERE id = ANY($3::varchar[])) + ' +
       '(SELECT count(*) FROM product_variants WHERE id = ANY($4::varchar[])) + ' +
       '(SELECT count(*) FROM product_media WHERE id = $5) + ' +
@@ -279,7 +280,7 @@ async function verifyNoFixturesRemain(): Promise<void> {
       ') AS residual_count',
     [
       ids.productType,
-      ids.inventory,
+      [ids.inventory, ids.identityInventory],
       [ids.productA, ids.productB],
       [ids.variantA, ids.variantB, ids.variantOtherProduct],
       ids.productMedia,
@@ -350,17 +351,27 @@ describe('Aiven PostgreSQL integration and concurrency', () => {
       checks_valid: boolean;
     }>(
       "SELECT count(*) FILTER (WHERE contype = 'f') AS foreign_key_count, " +
-        "bool_and(convalidated) FILTER (WHERE contype = 'f') AS foreign_keys_valid, " +
+        "bool_and(convalidated) FILTER (WHERE contype = 'f' AND conname NOT IN ('media_assets_target_product_id_products_id_fk', 'media_assets_target_variant_id_product_variants_id_fk')) AS foreign_keys_valid, " +
         "count(*) FILTER (WHERE contype = 'c') AS check_count, " +
-        "bool_and(convalidated) FILTER (WHERE contype = 'c') AS checks_valid " +
+        "bool_and(convalidated) FILTER (WHERE contype = 'c' AND conname NOT IN ('media_assets_target_variant_product_ck', 'media_assets_designed_target_ck')) AS checks_valid " +
         "FROM pg_constraint WHERE connamespace = 'public'::regnamespace",
     );
     expect(constraints.rows[0]).toMatchObject({
-      foreign_key_count: '45',
+      foreign_key_count: '48',
       foreign_keys_valid: true,
-      check_count: '42',
+      check_count: '44',
       checks_valid: true,
     });
+
+    const intentionallyUnvalidatedMediaConstraints = await pool.query<{ conname: string; contype: string }>(
+      "SELECT conname, contype FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND NOT convalidated ORDER BY conname",
+    );
+    expect(intentionallyUnvalidatedMediaConstraints.rows).toEqual([
+      { conname: 'media_assets_designed_target_ck', contype: 'c' },
+      { conname: 'media_assets_target_product_id_products_id_fk', contype: 'f' },
+      { conname: 'media_assets_target_variant_id_product_variants_id_fk', contype: 'f' },
+      { conname: 'media_assets_target_variant_product_ck', contype: 'c' },
+    ]);
 
     const keyConstraints = await pool.query<{ unique_constraints: string }>(
       "SELECT count(*) AS unique_constraints FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND contype IN ('p', 'u')",
@@ -405,7 +416,7 @@ describe('Aiven PostgreSQL integration and concurrency', () => {
     const migration = await pool.query<{ migration_count: string }>(
       'SELECT count(*) AS migration_count FROM drizzle.__drizzle_migrations',
     );
-    expect(migration.rows[0]?.migration_count).toBe('1');
+    expect(migration.rows[0]?.migration_count).toBe('3');
   });
 
   it('enforces keys, references, checks, JSONB snapshots and guest orders', async () => {
@@ -446,6 +457,20 @@ describe('Aiven PostgreSQL integration and concurrency', () => {
           'INSERT INTO inventory_items (id, code, name, item_type) VALUES ($1, $2, $3, $4)',
           [createEntityId('inv'), inventoryCode, 'duplicate inventory code', 'TEST'],
         ),
+      '23505',
+    );
+    const stockIdentityKey = 'a'.repeat(64);
+    await pool.query(
+      'INSERT INTO inventory_items (id, code, name, item_type, specifications, product_type_id, stock_identity_key) ' +
+        'VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)',
+      [ids.identityInventory, `dbtest_identity_${suffix}`, 'Stock identity fixture', 'TEST', '{}', ids.productType, stockIdentityKey],
+    );
+    await expectDatabaseFailure(
+      () => pool.query(
+        'INSERT INTO inventory_items (id, code, name, item_type, specifications, product_type_id, stock_identity_key) ' +
+          'VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)',
+        [createEntityId('inv'), `dbtest_identity_duplicate_${suffix}`, 'Duplicate stock identity', 'TEST', '{}', ids.productType, stockIdentityKey],
+      ),
       '23505',
     );
     await expectDatabaseFailure(

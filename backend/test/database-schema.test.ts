@@ -93,7 +93,7 @@ describe('Drizzle schema and generated migration', () => {
         /^[a-z][a-z0-9_]*$/.test(name),
       ),
     ).toBe(true);
-    expect(tableConfigs.reduce((count, config) => count + config.foreignKeys.length, 0)).toBe(47);
+    expect(tableConfigs.reduce((count, config) => count + config.foreignKeys.length, 0)).toBe(48);
     expect(tableConfigs.reduce((count, config) => count + config.checks.length, 0)).toBe(44);
   });
 
@@ -160,7 +160,7 @@ describe('Drizzle schema and generated migration', () => {
     const migrationFiles = readdirSync(migrationDirectory)
       .filter((file) => /^\d+.*\.sql$/.test(file))
       .sort();
-    expect(migrationFiles).toHaveLength(2);
+    expect(migrationFiles).toHaveLength(3);
 
     const sql = migrationFiles
       .map((file) => readFileSync(`${migrationDirectory}/${file}`, 'utf8'))
@@ -176,6 +176,12 @@ describe('Drizzle schema and generated migration', () => {
     expect(mediaPathMigration).not.toMatch(
       /^\s*(?:DROP|TRUNCATE|DELETE\s+FROM|UPDATE\s+\S+\s+SET)\b/im,
     );
+    const catalogInventoryMigration = readFileSync(`${migrationDirectory}/0002_catalog_inventory_v2.sql`, 'utf8');
+    expect(catalogInventoryMigration).toMatch(/ADD COLUMN "product_type_id" varchar\(32\)/i);
+    expect(catalogInventoryMigration).toMatch(/ADD COLUMN "legacy_specifications" jsonb/i);
+    expect(catalogInventoryMigration).toMatch(/ADD COLUMN "stock_identity_key" char\(64\)/i);
+    expect(catalogInventoryMigration).toMatch(/CREATE UNIQUE INDEX "inventory_items_stock_identity_uq"/i);
+    expect(catalogInventoryMigration).not.toMatch(/^\s*(?:DROP|TRUNCATE|DELETE\s+FROM|UPDATE\s+\S+\s+SET)\b/im);
     const createdTables = [...sql.matchAll(/^CREATE TABLE "([^"]+)"/gim)].map((match) => match[1]);
     expect(createdTables.sort()).toEqual(expectedTables);
     expect(sql).not.toMatch(/\bDROP\s+(?:TABLE|INDEX|SCHEMA)\b/i);

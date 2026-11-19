@@ -7,6 +7,7 @@ import { loadConfig } from '../src/config.js';
 
 const item = {
   id: 'inv_route_test', code: 'MAT-ROUTE', name: 'Route material', itemType: 'Blank', specifications: {},
+  productTypeId: null, productType: null, legacySpecifications: {}, configurationStatus: 'LEGACY', configurationIssues: [],
   onHandQty: 0, reservedQty: 0, availableQty: 0, unit: 'piece', status: 'ACTIVE',
   createdAt: '2026-11-18T10:00:00.000Z', updatedAt: '2026-11-18T10:00:00.000Z',
 };

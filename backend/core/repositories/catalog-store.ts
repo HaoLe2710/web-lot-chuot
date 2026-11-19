@@ -100,6 +100,8 @@ export interface CatalogStore {
   countProductsByType(id: string): Promise<number>;
   countActiveProductsByType(id: string): Promise<number>;
   productCountsByType(ids: string[]): Promise<Array<{ productTypeId: string; count: number }>>;
+  countInventoryItemsByType(id: string): Promise<number>;
+  inventorySpecificationsForType(id: string): Promise<Array<Pick<CatalogInventoryItemRow, 'id' | 'specifications' | 'onHandQty' | 'reservedQty' | 'stockIdentityKey'>>>;
   productsForType(id: string): Promise<Array<Pick<ProductRow, 'id' | 'metadata' | 'status'>>>;
   createProductType(input: Pick<ProductTypeRow, 'code' | 'name' | 'description' | 'defaultMetadata' | 'isActive'>): Promise<ProductTypeRow>;
   updateProductType(id: string, input: Partial<Pick<ProductTypeRow, 'name' | 'description' | 'defaultMetadata' | 'isActive'>>): Promise<ProductTypeRow | null>;
@@ -108,7 +110,7 @@ export interface CatalogStore {
   getMetadata(id: string): Promise<ProductMetadataRow | null>;
   getMetadataByCode(code: string): Promise<ProductMetadataRow | null>;
   getMetadataByCodes(codes: string[]): Promise<ProductMetadataRow[]>;
-  metadataUsage(code: string): Promise<{ productTypes: number; products: number }>;
+  metadataUsage(code: string): Promise<{ productTypes: number; products: number; inventoryItems: number }>;
   productsUsingMetadata(code: string): Promise<Array<Pick<ProductRow, 'id' | 'metadata'>>>;
   createMetadata(input: Pick<ProductMetadataRow, 'code' | 'name' | 'dataType' | 'config' | 'isActive'>): Promise<ProductMetadataRow>;
   updateMetadata(id: string, input: Partial<Pick<ProductMetadataRow, 'name' | 'config' | 'isActive'>>): Promise<ProductMetadataRow | null>;
@@ -124,7 +126,7 @@ export interface CatalogStore {
   updateCategory(id: string, input: Partial<Pick<CategoryRow, 'parentId' | 'name' | 'slug' | 'description' | 'sortOrder' | 'status'>>): Promise<CategoryRow | null>;
 
   listProducts(query: ProductPageQuery): Promise<Page<ProductListRow>>;
-  getProduct(id: string): Promise<ProductRow | null>;
+  getProduct(id: string, lock?: boolean): Promise<ProductRow | null>;
   getProductBySlug(slug: string): Promise<ProductRow | null>;
   getProductBundle(id: string, publicOnly?: boolean): Promise<{
     product: ProductRow;

@@ -2,11 +2,19 @@ import type { JsonObject, JsonValue } from '../../core/database/schema/shared.js
 import { createVariantKey } from '../../core/shared/variant-key.js';
 import { DomainError } from '../../core/shared/domain-error.js';
 import type { ProductMetadataRow } from '../../core/repositories/catalog-store.js';
+import { canonicalStockIdentityKey, normalizeStockIdentityValue } from '../../core/shared/stock-identity-key.js';
 
 export type MetadataDataType = 'text' | 'number' | 'boolean' | 'select' | 'multi_select';
+export type ProductTypeAttributeRole = 'descriptive' | 'stock_identity' | 'customer_selectable';
+export interface ProductTypeAttributeRule {
+  code: string;
+  required: boolean;
+  roles: ProductTypeAttributeRole[];
+}
 export interface DefaultMetadataConfig {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
   fields: string[];
+  attributes: ProductTypeAttributeRule[];
 }
 export interface MetadataOption {
   value: string;
@@ -19,6 +27,7 @@ export interface MetadataConfig {
   min?: number;
   max?: number;
   step?: number;
+  precision?: number;
   minLength?: number;
   maxLength?: number;
   options?: MetadataOption[];
@@ -27,6 +36,7 @@ export interface ProductOption {
   code: string;
   label: string;
   values: string[];
+  valueLabels?: Record<string, string>;
   required?: boolean;
 }
 export interface ProductOptionConfig {
@@ -42,6 +52,12 @@ export interface OpaquePrintConfig {
 
 const CODE_PATTERN = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
 const SLUG_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
+
+function decimalPlaces(value: number): number {
+  const [coefficient = '', exponentText] = value.toString().toLowerCase().split('e');
+  const fractionLength = coefficient.split('.')[1]?.length ?? 0;
+  return Math.max(0, fractionLength - Number(exponentText ?? 0));
+}
 
 export function invalid(message: string, code = 'INVALID_CATALOG_VALUE', status = 400): never {
   throw new DomainError(status, code, status === 422 ? 'Unprocessable Content' : 'Bad Request', message);
@@ -73,20 +89,57 @@ export function validateSlug(value: string, label = 'Slug'): string {
 
 export function normalizeDefaultMetadata(value: JsonValue): DefaultMetadataConfig {
   if (Array.isArray(value) && value.every((item) => typeof item === 'string')) {
-    return { schemaVersion: 1, fields: [...value] };
+    const fields = [...value] as string[];
+    return { schemaVersion: 1, fields, attributes: fields.map((code) => ({ code, required: false, roles: ['descriptive'] })) };
   }
   if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
     const record = value as JsonObject;
-    if (Object.keys(record).length === 0) return { schemaVersion: 1, fields: [] };
+    if (Object.keys(record).length === 0) return { schemaVersion: 1, fields: [], attributes: [] };
     if (
       record.schemaVersion === 1 &&
       Array.isArray(record.fields) &&
       record.fields.every((field) => typeof field === 'string')
     ) {
-      return { schemaVersion: 1, fields: [...record.fields] as string[] };
+      const fields = [...record.fields] as string[];
+      return { schemaVersion: 1, fields, attributes: fields.map((code) => ({ code, required: false, roles: ['descriptive'] })) };
+    }
+    if (record.schemaVersion === 2 && Array.isArray(record.attributes)) {
+      const attributes: ProductTypeAttributeRule[] = [];
+      for (const item of record.attributes) {
+        if (!isObject(item) || typeof item.code !== 'string' || typeof item.required !== 'boolean' || !Array.isArray(item.roles)) {
+          invalid('Each product type attribute needs a code, required flag and roles.');
+        }
+        const roles = item.roles;
+        if (!roles.length || roles.some((role) => !['descriptive', 'stock_identity', 'customer_selectable'].includes(String(role)))) {
+          invalid(`Product type attribute “${item.code}” has an unsupported role.`);
+        }
+        if (new Set(roles).size !== roles.length) invalid(`Product type attribute “${item.code}” has duplicate roles.`);
+        attributes.push({ code: validateCode(item.code, 'Metadata code'), required: item.required, roles: [...roles] as ProductTypeAttributeRole[] });
+      }
+      if (new Set(attributes.map(({ code }) => code)).size !== attributes.length) invalid('Product type attributes must be unique.');
+      return { schemaVersion: 2, fields: attributes.map(({ code }) => code), attributes };
     }
   }
-  invalid('defaultMetadata must be a version 1 object with a fields array.');
+  invalid('defaultMetadata must use schemaVersion 1 fields or schemaVersion 2 attributes.');
+}
+
+export function serializeDefaultMetadata(value: DefaultMetadataConfig): JsonObject {
+  return value.schemaVersion === 1
+    ? { schemaVersion: 1, fields: value.fields }
+    : { schemaVersion: 2, attributes: value.attributes.map((attribute) => ({ ...attribute, roles: [...attribute.roles] })) };
+}
+
+export function metadataConfigIsRequired(definition: ProductMetadataRow, rule?: ProductTypeAttributeRule): boolean {
+  const config = validateMetadataConfig(definition.dataType as MetadataDataType, definition.config);
+  return Boolean(config.required || rule?.required);
+}
+
+export function stockIdentityAttributes(value: DefaultMetadataConfig): ProductTypeAttributeRule[] {
+  return value.attributes.filter(({ roles }) => roles.includes('stock_identity'));
+}
+
+export function customerSelectableAttributes(value: DefaultMetadataConfig): ProductTypeAttributeRule[] {
+  return value.attributes.filter(({ roles }) => roles.includes('customer_selectable'));
 }
 
 export function normalizeOptionConfig(value: JsonObject): ProductOptionConfig {
@@ -109,10 +162,22 @@ export function normalizeOptionConfig(value: JsonObject): ProductOptionConfig {
     }
     if (new Set(values).size !== values.length) invalid(`Option “${code}” contains duplicate values.`);
     if (item.required !== undefined && typeof item.required !== 'boolean') invalid(`Option “${code}” required must be a boolean.`);
+    let valueLabels: Record<string, string> | undefined;
+    if (item.valueLabels !== undefined) {
+      if (!isObject(item.valueLabels)) invalid(`Option “${code}” value labels must be an object.`);
+      valueLabels = {};
+      for (const [choice, label] of Object.entries(item.valueLabels)) {
+        if (!values.includes(choice) || typeof label !== 'string' || !label.trim() || label.length > 160) {
+          invalid(`Option “${code}” contains an invalid value label.`);
+        }
+        valueLabels[choice] = label.trim();
+      }
+    }
     options.push({
       code,
       label: item.label.trim(),
       values: [...values] as string[],
+      ...(valueLabels ? { valueLabels } : {}),
       ...(typeof item.required === 'boolean' ? { required: item.required } : {}),
     });
   }
@@ -129,7 +194,7 @@ export function validateMetadataConfig(dataType: MetadataDataType, configValue: 
   const config = configValue as unknown as MetadataConfig;
   const allowedByType: Record<MetadataDataType, string[]> = {
     text: ['schemaVersion', 'required', 'unit', 'minLength', 'maxLength'],
-    number: ['schemaVersion', 'required', 'unit', 'min', 'max', 'step'],
+    number: ['schemaVersion', 'required', 'unit', 'min', 'max', 'step', 'precision'],
     boolean: ['schemaVersion', 'required'],
     select: ['schemaVersion', 'required', 'options'],
     multi_select: ['schemaVersion', 'required', 'options'],
@@ -150,6 +215,12 @@ export function validateMetadataConfig(dataType: MetadataDataType, configValue: 
     }
     if (config.min !== undefined && config.max !== undefined && config.min > config.max) invalid('min cannot exceed max.');
     if (config.step !== undefined && config.step <= 0) invalid('step must be greater than zero.');
+    if (config.precision !== undefined && (!Number.isInteger(config.precision) || config.precision < 0 || config.precision > 12)) invalid('precision must be a whole number from 0 to 12.');
+    if (config.precision !== undefined) {
+      for (const key of ['min', 'max', 'step'] as const) {
+        if (config[key] !== undefined && decimalPlaces(config[key]!) > config.precision) invalid(`${key} cannot require more decimal places than precision.`);
+      }
+    }
   }
   if (dataType === 'select' || dataType === 'multi_select') {
     if (!Array.isArray(config.options) || config.options.length === 0) invalid(`${dataType} metadata needs at least one allowed option.`);
@@ -167,12 +238,38 @@ export function validateDefaultMetadata(value: JsonValue, metadata: ProductMetad
   const normalized = normalizeDefaultMetadata(value);
   if (new Set(normalized.fields).size !== normalized.fields.length) invalid('defaultMetadata fields must be unique.');
   const byCode = new Map(metadata.map((entry) => [entry.code, entry]));
-  for (const code of normalized.fields) {
+  const identityCount = stockIdentityAttributes(normalized).length;
+  if (normalized.schemaVersion === 2 && identityCount === 0) invalid('A version 2 product type must define at least one stock identity attribute.');
+  for (const rule of normalized.attributes) {
+    const code = rule.code;
     validateCode(code, 'Metadata code');
     const definition = byCode.get(code);
     if (!definition || !definition.isActive) invalid(`Metadata definition “${code}” is missing or inactive.`);
+    if (rule.roles.includes('customer_selectable') && !rule.roles.includes('stock_identity')) {
+      invalid(`Customer selectable attribute “${code}” must also identify the physical blank.`);
+    }
+    if (rule.roles.includes('customer_selectable') && definition.dataType === 'multi_select') {
+      invalid(`Customer selectable attribute “${code}” must resolve to one value per variant.`);
+    }
+    if (rule.roles.includes('stock_identity') && !metadataConfigIsRequired(definition, rule)) {
+      invalid(`Stock identity attribute “${code}” must be required so every physical blank has a complete identity.`);
+    }
+    if (rule.roles.includes('stock_identity') && definition.dataType === 'multi_select') {
+      invalid(`Stock identity attribute “${code}” must resolve to one canonical value.`);
+    }
+    if (rule.roles.includes('stock_identity') && definition.dataType === 'number') {
+      const config = validateMetadataConfig(definition.dataType, definition.config);
+      if (!config.unit?.trim() || config.precision === undefined) {
+        invalid(`Numeric stock identity attribute “${code}” needs a canonical unit and explicit decimal precision.`);
+      }
+    }
   }
   return normalized;
+}
+
+export function descriptiveProductMetadata(value: DefaultMetadataConfig): DefaultMetadataConfig {
+  const attributes = value.attributes.filter(({ roles }) => roles.includes('descriptive'));
+  return { schemaVersion: value.schemaVersion, fields: attributes.map(({ code }) => code), attributes };
 }
 
 export function validateProductMetadata(
@@ -184,6 +281,7 @@ export function validateProductMetadata(
   const extra = Object.keys(values).find((code) => !allowed.has(code));
   if (extra) invalid(`Metadata field “${extra}” is not configured for this product type.`);
   const byCode = new Map(definitions.map((entry) => [entry.code, entry]));
+  const rules = new Map(defaultMetadata.attributes.map((rule) => [rule.code, rule]));
   const result: ProductMetadata = {};
   for (const code of defaultMetadata.fields) {
     const definition = byCode.get(code);
@@ -191,7 +289,7 @@ export function validateProductMetadata(
     const config = validateMetadataConfig(definition.dataType as MetadataDataType, definition.config);
     const value = values[code];
     if (value === undefined || value === '') {
-      if (config.required) invalid(`Metadata “${definition.name}” is required.`);
+      if (metadataConfigIsRequired(definition, rules.get(code))) invalid(`Metadata “${definition.name}” is required.`);
       continue;
     }
     switch (definition.dataType) {
@@ -206,6 +304,13 @@ export function validateProductMetadata(
         if (config.min !== undefined && value < config.min) invalid(`Metadata “${definition.name}” is below its minimum.`);
         if (config.max !== undefined && value > config.max) invalid(`Metadata “${definition.name}” is above its maximum.`);
         if (config.step !== undefined && Math.abs(value / config.step - Math.round(value / config.step)) > 1e-8) invalid(`Metadata “${definition.name}” must use steps of ${config.step}.`);
+        if (config.precision !== undefined) {
+          const factor = 10 ** config.precision;
+          const rounded = Math.round(value * factor) / factor;
+          if (Math.abs(value - rounded) > Number.EPSILON * Math.max(1, Math.abs(value)) * 8) {
+            invalid(`Metadata “${definition.name}” must use at most ${config.precision} decimal places.`);
+          }
+        }
         result[code] = value;
         break;
       case 'boolean':
@@ -231,6 +336,83 @@ export function validateProductMetadata(
     }
   }
   return result;
+}
+
+export function validateInventorySpecifications(
+  values: JsonObject,
+  defaultMetadata: DefaultMetadataConfig,
+  definitions: ProductMetadataRow[],
+): ProductMetadata {
+  if (defaultMetadata.schemaVersion !== 2 || stockIdentityAttributes(defaultMetadata).length === 0) {
+    invalid('This product type does not define physical stock identity attributes.');
+  }
+  return validateProductMetadata(values, defaultMetadata, definitions);
+}
+
+export function buildStockIdentity(
+  productTypeId: string,
+  defaultMetadata: DefaultMetadataConfig,
+  definitions: ProductMetadataRow[],
+  specifications: JsonObject,
+): { specifications: JsonObject; identityKey: string } {
+  const normalized = validateInventorySpecifications(specifications, defaultMetadata, definitions);
+  const byCode = new Map(definitions.map((definition) => [definition.code, definition]));
+  const components = stockIdentityAttributes(defaultMetadata).map((rule) => {
+    const definition = byCode.get(rule.code);
+    if (!definition) invalid(`Metadata definition “${rule.code}” is not available.`);
+    const value = normalized[rule.code];
+    if (value === undefined) invalid(`Metadata “${definition.name}” is required for stock identity.`);
+    const config = validateMetadataConfig(definition.dataType as MetadataDataType, definition.config);
+    const unit = config.unit ?? '';
+    let identityValue: string | number | boolean;
+    try {
+      identityValue = normalizeStockIdentityValue(value, definition.dataType, config.precision);
+    } catch {
+      invalid(`Metadata “${definition.name}” cannot form a stock identity.`);
+    }
+    return { code: rule.code, dataType: definition.dataType, unit, value: identityValue };
+  });
+  return { specifications: normalized as JsonObject, identityKey: canonicalStockIdentityKey(productTypeId, components) };
+}
+
+export function deriveCustomerOptionValues(
+  specifications: JsonObject,
+  defaultMetadata: DefaultMetadataConfig,
+  definitions: ProductMetadataRow[],
+): VariantOptionValues {
+  const byCode = new Map(definitions.map((definition) => [definition.code, definition]));
+  const values: VariantOptionValues = {};
+  for (const rule of customerSelectableAttributes(defaultMetadata)) {
+    const definition = byCode.get(rule.code);
+    const value = specifications[rule.code];
+    if (!definition || value === undefined) invalid(`Inventory item is missing customer option “${rule.code}”.`);
+    if (Array.isArray(value) || (typeof value === 'object' && value !== null)) invalid(`Customer option “${rule.code}” must be a single value.`);
+    values[rule.code] = String(value);
+  }
+  return values;
+}
+
+export function deriveProductOptionConfig(
+  defaultMetadata: DefaultMetadataConfig,
+  definitions: ProductMetadataRow[],
+  variantValues: VariantOptionValues[],
+): ProductOptionConfig {
+  const byCode = new Map(definitions.map((definition) => [definition.code, definition]));
+  const options: ProductOption[] = [];
+  for (const rule of customerSelectableAttributes(defaultMetadata)) {
+    const definition = byCode.get(rule.code);
+    if (!definition) invalid(`Metadata definition “${rule.code}” is not available.`);
+    const config = validateMetadataConfig(definition.dataType as MetadataDataType, definition.config);
+    const values = [...new Set(variantValues.map((variant) => variant[rule.code]).filter((value): value is string => value !== undefined))].sort((left, right) => left.localeCompare(right, 'en'));
+    options.push({
+      code: rule.code,
+      label: definition.name,
+      values,
+      valueLabels: Object.fromEntries(values.map((value) => [value, config.options?.find((option) => option.value === value)?.label ?? `${value}${config.unit ? ` ${config.unit}` : ''}`])),
+      required: true,
+    });
+  }
+  return { schemaVersion: 1, options };
 }
 
 export function validateOptionValues(value: JsonObject, configValue: JsonObject): { values: VariantOptionValues; key: string } {

@@ -1,25 +1,59 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { PublicProduct } from '@pod/global';
 import { formatVnd } from '@pod/global';
+import { chooseOptionValue, matchSelectedVariant, selectionMatchCount, valueAvailability, type OptionSelections } from './variant-selector-logic';
+
+function selectionFor(variant: PublicProduct['variants'][number] | undefined): OptionSelections {
+  return variant ? { ...variant.optionValues } : {};
+}
 
 export function ProductVariantSelector({
   product,
   selectedVariantId: selectedIdProp,
   onVariantChange,
-}: Readonly<{ product: PublicProduct; selectedVariantId?: string; onVariantChange?: (variantId: string) => void }>) {
-  const initialVariant = product.variants.find((variant) => variant.isDefault) ?? product.variants[0];
-  const [internalSelectedId, setInternalSelectedId] = useState(initialVariant?.id ?? '');
-  const selectedId = selectedIdProp ?? internalSelectedId;
-  const selectedVariant = useMemo(() => product.variants.find((variant) => variant.id === selectedId) ?? initialVariant, [initialVariant, product.variants, selectedId]);
+}: Readonly<{ product: PublicProduct; selectedVariantId?: string; onVariantChange?: (variantId: string | null) => void }>) {
+  const defaultVariant = product.variants.find((variant) => variant.isDefault && variant.status === 'ACTIVE');
+  const [selections, setSelections] = useState<OptionSelections>(() => selectionFor(defaultVariant));
+  const selectedVariant = useMemo(() => matchSelectedVariant(product, selections), [product, selections]);
+  const counts = useMemo(() => selectionMatchCount(product, selections), [product, selections]);
 
-  if (!selectedVariant) return <p role="status" className="rounded-xl bg-[#FFF4D6] p-3 text-sm text-[#7A5700]">Chưa có biến thể đang hoạt động.</p>;
+  useEffect(() => {
+    if (!selectedIdProp) return;
+    const selected = product.variants.find((variant) => variant.id === selectedIdProp && variant.status === 'ACTIVE');
+    if (selected) setSelections(selectionFor(selected));
+  }, [product, selectedIdProp]);
 
-  function variantLabel(variant: PublicProduct['variants'][number]): string {
-    const values = product.optionConfig.options.map((option) => variant.optionValues[option.code]).filter(Boolean);
-    return values.length ? values.join(' · ') : variant.sku;
+  useEffect(() => {
+    onVariantChange?.(selectedVariant?.id ?? null);
+  }, [onVariantChange, selectedVariant?.id]);
+
+  function select(code: string, value: string) {
+    const next = chooseOptionValue(product, selections, code, value);
+    setSelections(next);
+    const nextVariant = matchSelectedVariant(product, next);
+    onVariantChange?.(nextVariant?.id ?? null);
   }
 
-  return <div className="rounded-3xl border border-line bg-white p-5 sm:p-6"><fieldset><legend className="text-sm font-semibold">Chọn phiên bản</legend><div className="mt-3 grid gap-2 sm:grid-cols-2">{product.variants.map((variant) => <button key={variant.id} type="button" aria-pressed={selectedId === variant.id} onClick={() => { setInternalSelectedId(variant.id); onVariantChange?.(variant.id); }} className={`min-h-12 rounded-xl border px-3 text-left text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-vivid-cobalt ${selectedId === variant.id ? 'border-vivid-cobalt bg-[#EAF0FF] text-vivid-cobalt' : 'border-line hover:border-vivid-cobalt/50'}`}><span className="flex items-center justify-between gap-2"><span className="truncate">{variantLabel(variant)}</span><span aria-hidden="true" className={`h-2.5 w-2.5 shrink-0 rounded-full ${selectedId === variant.id ? 'bg-vivid-cobalt' : 'border border-line bg-white'}`} /></span></button>)}</div></fieldset><div className="mt-5 border-t border-line pt-4"><p className="text-xs text-muted">Giá phiên bản đã chọn</p><p aria-live="polite" className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">{formatVnd(selectedVariant.price)}</p><p className="mt-1 text-xs text-muted">SKU: <span className="font-mono">{selectedVariant.sku}</span></p></div><p className="mt-4 rounded-xl bg-ice-white px-3 py-2.5 text-xs leading-5 text-deep-ink/75">Thông tin tồn kho chưa được tích hợp. Việc hiển thị sản phẩm không xác nhận khả năng giao hàng.</p></div>;
+  function reset() {
+    setSelections({});
+    onVariantChange?.(null);
+  }
+
+  const selectedCombinationIsInactive = counts.active === 0 && counts.inactive > 0;
+  const incompleteDimensions = product.optionConfig.options.filter((option) => option.required !== false && option.values.length > 1 && !selections[option.code]);
+
+  return <div className="rounded-3xl border border-line bg-white p-5 sm:p-6">
+    <div className="flex items-start justify-between gap-3"><div><h2 className="text-sm font-semibold">Chọn cấu hình sản phẩm</h2><p className="mt-1 text-xs text-muted">Chọn các thuộc tính cần thiết; tổ hợp không bán được sẽ bị khóa.</p></div><button type="button" onClick={reset} disabled={Object.keys(selections).length === 0} className="min-h-9 rounded-lg border border-line px-3 text-xs font-semibold text-vivid-cobalt disabled:cursor-not-allowed disabled:opacity-40">Đặt lại</button></div>
+    {product.optionConfig.options.length === 0 ? <p className="mt-4 rounded-xl bg-ice-white p-3 text-sm text-muted">Sản phẩm này không có thuộc tính để lựa chọn.</p> : <div className="mt-5 space-y-4">{product.optionConfig.options.map((option) => <fieldset key={option.code}><legend className="text-xs font-semibold">{option.label}{option.required ? ' *' : ''}{selections[option.code] ? <span className="ml-2 font-normal text-muted">Đã chọn: {option.valueLabels?.[selections[option.code]!] ?? selections[option.code]}</span> : <span className="ml-2 font-normal text-muted">Chưa chọn</span>}</legend><div className="mt-2 flex flex-wrap gap-2">{option.values.map((value) => {
+          const availability = valueAvailability(product, selections, option.code, value);
+          const label = option.valueLabels?.[value] ?? value;
+          const active = selections[option.code] === value;
+          return <button key={value} type="button" disabled={!availability.active} aria-pressed={active} onClick={() => select(option.code, value)} className={`min-h-10 rounded-full border px-4 py-2 text-sm font-medium transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-vivid-cobalt disabled:cursor-not-allowed disabled:opacity-45 ${active ? 'border-vivid-cobalt bg-vivid-cobalt text-white' : 'border-line bg-white hover:border-vivid-cobalt/50'}`}><span>{label}</span>{!availability.active && <span className="ml-1.5 text-[10px]">{availability.exists ? '· Tạm ngừng' : '· Không có'}</span>}</button>;
+        })}</div></fieldset>)}</div>}
+    <div aria-live="polite" className="mt-5 border-t border-line pt-4">
+      {selectedVariant ? <><p className={`text-xs font-semibold ${selectedVariant.availability === 'AVAILABLE' ? 'text-[#17643A]' : selectedVariant.availability === 'OUT_OF_STOCK' ? 'text-[#8F3220]' : 'text-[#626B7A]'}`}>{selectedVariant.availability === 'AVAILABLE' ? 'Còn phôi' : selectedVariant.availability === 'OUT_OF_STOCK' ? 'Hết phôi' : 'Không khả dụng'}</p><p className="mt-1 text-xs text-muted">Giá cấu hình đã chọn</p>{selectedVariant.price ? <p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">{formatVnd(selectedVariant.price)}</p> : <p className="mt-1 text-sm text-muted">Giá đang được cập nhật.</p>}{selectedVariant.sku && <p className="mt-1 text-xs text-muted">Mã sản phẩm: <span className="font-mono">{selectedVariant.sku}</span></p>}</> : incompleteDimensions.length > 0 ? <p className="text-sm text-muted">Hãy chọn: {incompleteDimensions.map((option) => option.label).join(', ')}.</p> : selectedCombinationIsInactive ? <p className="text-sm font-medium text-[#8F3220]">Tổ hợp này không còn được bán. Chọn một tổ hợp đang hoạt động.</p> : counts.active > 1 ? <p className="text-sm text-muted">Còn nhiều tổ hợp phù hợp. Chọn thêm thuộc tính để xem giá chính xác.</p> : counts.active === 0 && Object.keys(selections).length > 0 ? <p className="text-sm text-muted">Không có tổ hợp sản phẩm cho lựa chọn này.</p> : <p className="text-sm text-muted">Chọn thuộc tính để xem cấu hình và giá.</p>}
+    </div>
+  </div>;
 }

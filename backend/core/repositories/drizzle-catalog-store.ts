@@ -111,6 +111,21 @@ class DrizzleCatalogStore implements CatalogStore {
       .from(products).where(inArray(products.productTypeId, ids)).groupBy(products.productTypeId);
   }
 
+  async countInventoryItemsByType(id: string): Promise<number> {
+    const [row] = await this.db.select({ total: count() }).from(inventoryItems).where(eq(inventoryItems.productTypeId, id));
+    return row?.total ?? 0;
+  }
+
+  async inventorySpecificationsForType(id: string) {
+    return this.db.select({
+      id: inventoryItems.id,
+      specifications: inventoryItems.specifications,
+      onHandQty: inventoryItems.onHandQty,
+      reservedQty: inventoryItems.reservedQty,
+      stockIdentityKey: inventoryItems.stockIdentityKey,
+    }).from(inventoryItems).where(eq(inventoryItems.productTypeId, id));
+  }
+
   async productsForType(id: string) {
     return this.db.select({ id: products.id, metadata: products.metadata, status: products.status })
       .from(products).where(eq(products.productTypeId, id));
@@ -153,10 +168,11 @@ class DrizzleCatalogStore implements CatalogStore {
     return this.db.select().from(productMetadata).where(inArray(productMetadata.code, codes));
   }
 
-  async metadataUsage(code: string): Promise<{ productTypes: number; products: number }> {
-    const [typeRows, productRows] = await Promise.all([
+  async metadataUsage(code: string): Promise<{ productTypes: number; products: number; inventoryItems: number }> {
+    const [typeRows, productRows, inventoryRows] = await Promise.all([
       this.db.select({ defaultMetadata: productTypes.defaultMetadata }).from(productTypes),
       this.db.select({ id: products.id }).from(products).where(sql`${products.metadata} ? ${code}`),
+      this.db.select({ id: inventoryItems.id }).from(inventoryItems).where(sql`${inventoryItems.specifications} ? ${code}`),
     ]);
     const types = typeRows.filter(({ defaultMetadata }) => {
       if (Array.isArray(defaultMetadata)) return defaultMetadata.includes(code);
@@ -164,9 +180,13 @@ class DrizzleCatalogStore implements CatalogStore {
         const fields = (defaultMetadata as { fields?: unknown }).fields;
         return Array.isArray(fields) && fields.includes(code);
       }
+      if (typeof defaultMetadata === 'object' && defaultMetadata !== null && 'attributes' in defaultMetadata) {
+        const attributes = (defaultMetadata as { attributes?: Array<{ code?: unknown }> }).attributes;
+        return Array.isArray(attributes) && attributes.some((attribute) => attribute.code === code);
+      }
       return false;
     }).length;
-    return { productTypes: types, products: productRows.length };
+    return { productTypes: types, products: productRows.length, inventoryItems: inventoryRows.length };
   }
 
   async productsUsingMetadata(code: string) {
@@ -387,8 +407,9 @@ class DrizzleCatalogStore implements CatalogStore {
     };
   }
 
-  async getProduct(id: string) {
-    const [row] = await this.db.select().from(products).where(eq(products.id, id)).limit(1);
+  async getProduct(id: string, lock = false) {
+    const query = this.db.select().from(products).where(eq(products.id, id)).limit(1);
+    const [row] = lock ? await query.for('update') : await query;
     return row ?? null;
   }
 
@@ -410,7 +431,9 @@ class DrizzleCatalogStore implements CatalogStore {
       .innerJoin(categories, eq(categories.id, productCategories.categoryId))
       .where(and(eq(productCategories.productId, id), ...(publicOnly ? [eq(categories.status, 'ACTIVE')] : [])))
       .orderBy(asc(categories.sortOrder), asc(categories.name));
-    const variants = await this.listVariants(id, publicOnly);
+    // Public product pages need inactive combinations too so option selectors can explain
+    // unavailable choices without inventing combinations from independent value lists.
+    const variants = await this.listVariants(id, false);
     const media = await this.db.select({
       id: mediaAssets.id,
       variantId: productMedia.variantId,

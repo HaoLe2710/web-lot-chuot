@@ -27,8 +27,8 @@ const product = {
   optionConfig: { schemaVersion: 1, options: [{ code: 'size', label: 'Size', values: ['Small', 'Large'] }] },
   media: [image('base-image', null)],
   variants: [
-    { id: 'var_small', sku: 'MAT-SMALL', optionValues: { size: 'Small' }, price: '129000.00', currency: 'VND', isDefault: true, media: [image('small-image', 'var_small')] },
-    { id: 'var_large', sku: 'MAT-LARGE', optionValues: { size: 'Large' }, price: '249000.00', currency: 'VND', isDefault: false, media: [image('large-image', 'var_large'), image('large-alt', 'var_large', 1)] },
+    { id: 'var_small', sku: 'MAT-SMALL', optionValues: { size: 'Small' }, price: '129000.00', currency: 'VND', isDefault: true, status: 'ACTIVE', availability: 'AVAILABLE', media: [image('small-image', 'var_small')] },
+    { id: 'var_large', sku: 'MAT-LARGE', optionValues: { size: 'Large' }, price: '249000.00', currency: 'VND', isDefault: false, status: 'ACTIVE', availability: 'AVAILABLE', media: [image('large-image', 'var_large'), image('large-alt', 'var_large', 1)] },
   ],
 } as unknown as PublicProduct;
 

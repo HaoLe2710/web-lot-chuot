@@ -1,7 +1,9 @@
 import { isJsonObject, type JsonObject } from '../../core/database/schema/shared.js';
 import type { InventoryItemRow, InventoryStore, StockMovementRow, StockReservationRow } from '../../core/repositories/inventory-store.js';
+import type { CatalogStore, ProductMetadataRow, ProductTypeRow } from '../../core/repositories/catalog-store.js';
 import type { InventoryItemInput, InventoryItemPatch, InventoryItemQuery } from './contracts.js';
 import { DomainError } from '../../core/shared/domain-error.js';
+import { buildStockIdentity, normalizeDefaultMetadata, validateDefaultMetadata } from '../catalog/rules.js';
 
 const MAX_POSTGRES_INTEGER = 2_147_483_647;
 
@@ -29,12 +31,6 @@ function normalizeName(value: string): string {
   const name = value.trim();
   if (!name || name.length > 240) badRequest('INVALID_INVENTORY_NAME', 'Enter a material name of at most 240 characters.');
   return name;
-}
-
-function normalizeItemType(value: string): string {
-  const itemType = value.trim();
-  if (!itemType || itemType.length > 80) badRequest('INVALID_INVENTORY_TYPE', 'Enter a material type of at most 80 characters.');
-  return itemType;
 }
 
 function normalizeSpecifications(value: unknown): JsonObject {
@@ -70,13 +66,18 @@ function uniqueViolation(error: unknown): boolean {
   return false;
 }
 
-function itemDto(item: InventoryItemRow) {
+function itemDto(item: InventoryItemRow, productType: Pick<ProductTypeRow, 'id' | 'code' | 'name'> | null, configurationStatus: 'READY' | 'LEGACY' | 'NEEDS_REVIEW', configurationIssues: string[]) {
   return {
     id: item.id,
     code: item.code,
     name: item.name,
     itemType: item.itemType,
+    productTypeId: item.productTypeId,
+    productType,
     specifications: item.specifications,
+    legacySpecifications: item.legacySpecifications ?? (item.productTypeId ? null : item.specifications),
+    configurationStatus,
+    configurationIssues,
     onHandQty: item.onHandQty,
     reservedQty: item.reservedQty,
     availableQty: item.onHandQty - item.reservedQty,
@@ -115,7 +116,49 @@ function sameMovementPayload(
 }
 
 export class InventoryService {
-  constructor(private readonly store: InventoryStore) {}
+  constructor(private readonly store: InventoryStore, private readonly catalog?: CatalogStore) {}
+
+  private async getTypeConfiguration(productTypeId: string): Promise<{ productType: ProductTypeRow; defaults: ReturnType<typeof normalizeDefaultMetadata>; definitions: ProductMetadataRow[] }> {
+    if (!this.catalog) throw new DomainError(503, 'CATALOG_VALIDATION_UNAVAILABLE', 'Service Unavailable', 'Inventory configuration cannot be validated without the catalog metadata store.');
+    const productType = await this.catalog.getProductType(productTypeId);
+    if (!productType) badRequest('INVALID_PRODUCT_TYPE', 'Choose an existing product type.');
+    const defaults = normalizeDefaultMetadata(productType.defaultMetadata);
+    const definitions = await this.catalog.getMetadataByCodes(defaults.fields);
+    const validatedDefaults = validateDefaultMetadata(productType.defaultMetadata, definitions);
+    return { productType, defaults: validatedDefaults, definitions };
+  }
+
+  private async serializeItem(item: InventoryItemRow) {
+    if (!item.productTypeId) return itemDto(item, null, 'LEGACY', ['Chưa gán Product Type; cần rà soát và ánh xạ thông số thủ công.']);
+    if (!this.catalog) return itemDto(item, null, 'NEEDS_REVIEW', ['Không thể xác minh metadata Product Type.']);
+    try {
+      const { productType, defaults, definitions } = await this.getTypeConfiguration(item.productTypeId);
+      const built = buildStockIdentity(productType.id, defaults, definitions, item.specifications);
+      if (!item.stockIdentityKey || built.identityKey !== item.stockIdentityKey) {
+        return itemDto(item, { id: productType.id, code: productType.code, name: productType.name }, 'NEEDS_REVIEW', ['Thông số không khớp identity đã lưu; cần kiểm tra cấu hình.']);
+      }
+      return itemDto(item, { id: productType.id, code: productType.code, name: productType.name }, 'READY', []);
+    } catch (error) {
+      const detail = error instanceof DomainError ? error.message : 'Thông số không thể xác minh theo Product Type.';
+      return itemDto(item, null, 'NEEDS_REVIEW', [detail]);
+    }
+  }
+
+  private async resolveProductType(input: { productTypeId?: string; itemType?: string }): Promise<ProductTypeRow> {
+    if (!this.catalog) throw new DomainError(503, 'CATALOG_VALIDATION_UNAVAILABLE', 'Service Unavailable', 'Inventory configuration cannot be validated without the catalog metadata store.');
+    const productType = input.productTypeId
+      ? await this.catalog.getProductType(input.productTypeId)
+      : input.itemType?.trim() ? await this.catalog.getProductTypeByCode(input.itemType.trim()) : null;
+    if (!productType) badRequest('INVALID_PRODUCT_TYPE', 'Choose an existing product type.');
+    if (!productType.isActive) conflict('INACTIVE_PRODUCT_TYPE', 'New inventory items must use an active product type.');
+    return productType;
+  }
+
+  private async normalizeForType(productType: ProductTypeRow, specifications: JsonObject) {
+    const { defaults, definitions } = await this.getTypeConfiguration(productType.id);
+    const result = buildStockIdentity(productType.id, defaults, definitions, specifications);
+    return { ...result, defaults, definitions };
+  }
 
   async list(query: InventoryItemQuery) {
     const page = query.page ?? 1;
@@ -126,37 +169,50 @@ export class InventoryService {
       sort: query.sort ?? '-createdAt',
       ...(query.search?.trim() ? { search: query.search.trim() } : {}),
       ...(query.itemType?.trim() ? { itemType: query.itemType.trim() } : {}),
+      ...(query.productTypeId ? { productTypeId: query.productTypeId } : {}),
+      ...(query.specificationCode && query.specificationValue !== undefined ? { specificationCode: query.specificationCode, specificationValue: query.specificationValue } : {}),
       ...(query.status ? { status: query.status } : {}),
     });
-    return { data: result.items.map(itemDto), total: result.total, meta: pageMeta(page, pageSize, result.total) };
+    return { data: await Promise.all(result.items.map((item) => this.serializeItem(item))), total: result.total, meta: pageMeta(page, pageSize, result.total) };
   }
 
   async get(id: string) {
     const item = await this.store.getItem(id);
     if (!item) notFound();
-    return itemDto(item);
+    return this.serializeItem(item);
   }
 
   async detail(id: string) {
     const item = await this.store.getItem(id);
     if (!item) notFound();
     const variants = await this.store.listLinkedVariants(id);
-    return { item: itemDto(item), variants };
+    return { item: await this.serializeItem(item), variants };
   }
 
   async create(input: InventoryItemInput) {
+    const productType = await this.resolveProductType(input);
+    const configuration = await this.normalizeForType(productType, normalizeSpecifications(input.specifications ?? {}));
+    const existing = await this.store.getItemByIdentity(productType.id, configuration.identityKey);
+    if (existing) conflict('INVENTORY_IDENTITY_EXISTS', `This physical blank already exists as ${existing.code}. Link products to that shared stock item instead of creating another.`);
     const normalized = {
       code: normalizeCode(input.code),
       name: normalizeName(input.name),
-      itemType: normalizeItemType(input.itemType),
-      specifications: normalizeSpecifications(input.specifications ?? {}),
+      itemType: productType.code,
+      productTypeId: productType.id,
+      specifications: configuration.specifications,
+      legacySpecifications: null,
+      stockIdentityKey: configuration.identityKey,
       unit: 'piece' as const,
     };
     try {
       const item = await this.store.createItem(normalized);
-      return itemDto(item);
+      return this.serializeItem(item);
     } catch (error) {
-      if (uniqueViolation(error)) conflict('INVENTORY_CODE_EXISTS', 'An inventory item already uses this material code.');
+      if (uniqueViolation(error)) {
+        const duplicate = await this.store.getItemByIdentity(productType.id, configuration.identityKey);
+        if (duplicate) conflict('INVENTORY_IDENTITY_EXISTS', `This physical blank already exists as ${duplicate.code}. Link products to that shared stock item instead of creating another.`);
+        conflict('INVENTORY_CODE_EXISTS', 'An inventory item already uses this material code.');
+      }
       throw error;
     }
   }
@@ -175,18 +231,87 @@ export class InventoryService {
         const patch: Parameters<InventoryStore['updateItem']>[1] = {};
         if (input.code !== undefined) patch.code = normalizeCode(input.code);
         if (input.name !== undefined) patch.name = normalizeName(input.name);
-        if (input.itemType !== undefined) patch.itemType = normalizeItemType(input.itemType);
-        if (input.specifications !== undefined) patch.specifications = normalizeSpecifications(input.specifications) as InventoryItemRow['specifications'];
         if (input.unit !== undefined) patch.unit = input.unit;
         if (input.status !== undefined) patch.status = input.status;
+        const itemTypeChanged = input.itemType !== undefined && input.itemType.trim() !== current.itemType;
+        const wantsConfigurationChange = input.productTypeId !== undefined || itemTypeChanged || input.specifications !== undefined || input.legacyFieldMappings !== undefined;
+        if (wantsConfigurationChange) {
+          const selectedType: { productTypeId?: string; itemType?: string } = {};
+          const selectedId = input.productTypeId ?? (itemTypeChanged ? undefined : current.productTypeId ?? undefined);
+          const selectedCode = input.productTypeId || (!itemTypeChanged && current.productTypeId) ? undefined : input.itemType;
+          if (selectedId) selectedType.productTypeId = selectedId;
+          if (selectedCode) selectedType.itemType = selectedCode;
+          const productType = await this.resolveProductType(selectedType);
+          const legacySource = current.productTypeId ? current.legacySpecifications ?? {} : current.legacySpecifications ?? current.specifications;
+          const mappings = input.legacyFieldMappings ?? {};
+          const configuredFields = normalizeDefaultMetadata(productType.defaultMetadata).fields;
+          const mapped: JsonObject = {};
+          const seenTargets = new Set<string>();
+          for (const [sourceCode, targetCode] of Object.entries(mappings)) {
+            if (!(sourceCode in legacySource)) badRequest('INVALID_LEGACY_FIELD_MAPPING', `Legacy field “${sourceCode}” is not present on this item.`);
+            if (!configuredFields.includes(targetCode)) badRequest('INVALID_LEGACY_FIELD_MAPPING', `Target field “${targetCode}” is not part of this product type.`);
+            if (seenTargets.has(targetCode)) badRequest('INVALID_LEGACY_FIELD_MAPPING', `More than one legacy field maps to “${targetCode}”.`);
+            seenTargets.add(targetCode);
+            mapped[targetCode] = legacySource[sourceCode]!;
+          }
+          const supplied = input.specifications === undefined ? {} : normalizeSpecifications(input.specifications);
+          const rawSpecifications = { ...mapped, ...supplied };
+          const configuration = await this.normalizeForType(productType, rawSpecifications);
+          const identityChanged = current.productTypeId !== productType.id || current.stockIdentityKey !== configuration.identityKey;
+          if (identityChanged) {
+            const [movementCount, reservationCount, variantCount] = await Promise.all([
+              transaction.countMovements(id), transaction.countReservations(id), transaction.countLinkedVariants(id),
+            ]);
+            if (current.onHandQty > 0 || current.reservedQty > 0 || movementCount > 0 || reservationCount > 0 || variantCount > 0) {
+              conflict('INVENTORY_IDENTITY_LOCKED', 'Physical stock identity cannot change after stock, movement, reservation, or variant usage exists. Create a separate inventory item and preserve this history.');
+            }
+            const duplicate = await transaction.getItemByIdentity(productType.id, configuration.identityKey, id);
+            if (duplicate) conflict('INVENTORY_IDENTITY_EXISTS', `This physical blank already exists as ${duplicate.code}. Use the existing shared stock item.`);
+          }
+          patch.itemType = productType.code;
+          patch.productTypeId = productType.id;
+          patch.specifications = configuration.specifications;
+          patch.stockIdentityKey = configuration.identityKey;
+          patch.legacySpecifications = current.legacySpecifications ?? (current.productTypeId ? null : current.specifications);
+        }
         const updated = await transaction.updateItem(id, patch);
         if (!updated) notFound();
-        return itemDto(updated);
+        return this.serializeItem(updated);
       });
     } catch (error) {
-      if (uniqueViolation(error)) conflict('INVENTORY_CODE_EXISTS', 'An inventory item already uses this material code.');
+      if (uniqueViolation(error)) {
+        if (input.productTypeId !== undefined || input.itemType !== undefined || input.specifications !== undefined || input.legacyFieldMappings !== undefined) {
+          conflict('INVENTORY_IDENTITY_EXISTS', 'Another inventory item has the same physical stock identity. Reuse that item rather than duplicating stock.');
+        }
+        conflict('INVENTORY_CODE_EXISTS', 'An inventory item already uses this material code.');
+      }
       throw error;
     }
+  }
+
+  async checkIdentity(input: { productTypeId: string; specifications: JsonObject; excludeItemId?: string }) {
+    const productType = await this.resolveProductType({ productTypeId: input.productTypeId });
+    const configuration = await this.normalizeForType(productType, normalizeSpecifications(input.specifications));
+    const [exact, candidates] = await Promise.all([
+      this.store.getItemByIdentity(productType.id, configuration.identityKey, input.excludeItemId),
+      this.store.listIdentityCandidates(productType.id, input.excludeItemId, 250),
+    ]);
+    const identityCodes = new Set(configuration.defaults.attributes.filter(({ roles }) => roles.includes('stock_identity')).map(({ code }) => code));
+    const similar = candidates.flatMap((item) => {
+      if (item.stockIdentityKey === configuration.identityKey) return [];
+      const matchingAttributes: string[] = [];
+      const differingAttributes: string[] = [];
+      for (const code of identityCodes) {
+        if (JSON.stringify(item.specifications[code]) === JSON.stringify(configuration.specifications[code])) matchingAttributes.push(code);
+        else differingAttributes.push(code);
+      }
+      return matchingAttributes.length ? [{ item, matchingAttributes, differingAttributes }] : [];
+    }).sort((left, right) => right.matchingAttributes.length - left.matchingAttributes.length || left.item.code.localeCompare(right.item.code)).slice(0, 8);
+    return {
+      identityKey: configuration.identityKey,
+      exactMatches: exact ? [await this.serializeItem(exact)] : [],
+      similarMatches: await Promise.all(similar.map(async (entry) => ({ ...entry, item: await this.serializeItem(entry.item) }))),
+    };
   }
 
   async movements(id: string, page = 1, pageSize = 25) {
@@ -250,7 +375,7 @@ export class InventoryService {
           const item = await transaction.getItem(previous.inventoryItemId);
           const details = await transaction.getMovement(previous.id);
           if (!item || !details) throw new Error('The existing stock movement is inconsistent.');
-          return { item: itemDto(item), movement: movementDto(details.movement, details.actor) };
+          return { item: await this.serializeItem(item), movement: movementDto(details.movement, details.actor) };
         }
 
         const item = await transaction.getItem(input.itemId, true);
@@ -277,7 +402,7 @@ export class InventoryService {
         });
         const details = await transaction.getMovement(movement.id);
         if (!details) throw new Error('The new stock movement could not be read back.');
-        return { item: itemDto(updated), movement: movementDto(details.movement, details.actor) };
+        return { item: await this.serializeItem(updated), movement: movementDto(details.movement, details.actor) };
       });
     } catch (error) {
       if (!uniqueViolation(error)) throw error;
@@ -287,7 +412,7 @@ export class InventoryService {
       const item = await this.store.getItem(existing.inventoryItemId);
       const details = await this.store.getMovement(existing.id);
       if (!item || !details) throw new Error('The existing stock movement is inconsistent.', { cause: error });
-      return { item: itemDto(item), movement: movementDto(details.movement, details.actor) };
+      return { item: await this.serializeItem(item), movement: movementDto(details.movement, details.actor) };
     }
   }
 

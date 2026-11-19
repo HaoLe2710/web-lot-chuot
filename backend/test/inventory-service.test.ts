@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { InventoryItemRow, InventoryStore, StockMovementRow, StockReservationRow } from '../core/repositories/inventory-store.js';
-import type { InventoryItemInput } from '../ecommerce/inventory/contracts.js';
+import type { CatalogStore, ProductMetadataRow, ProductTypeRow } from '../core/repositories/catalog-store.js';
 import { InventoryService } from '../ecommerce/inventory/inventory-service.js';
 
 const actor = { id: 'usr_inventory_test', email: 'inventory@example.test', displayName: 'Inventory tester' };
@@ -45,12 +45,23 @@ class MemoryInventoryStore implements InventoryStore {
 
   async getItem(id: string): Promise<InventoryItemRow | null> { return this.items.get(id) ?? null; }
 
-  async createItem(input: InventoryItemInput): Promise<InventoryItemRow> {
+  async getItemByIdentity(productTypeId: string, stockIdentityKey: string, excludeId?: string) {
+    return [...this.items.values()].find((item) => item.id !== excludeId && item.productTypeId === productTypeId && item.stockIdentityKey === stockIdentityKey) ?? null;
+  }
+
+  async listIdentityCandidates(productTypeId: string, excludeId?: string) {
+    return [...this.items.values()].filter((item) => item.id !== excludeId && item.productTypeId === productTypeId);
+  }
+
+  async createItem(input: Parameters<InventoryStore['createItem']>[0]): Promise<InventoryItemRow> {
     if ([...this.items.values()].some((item) => item.code === input.code)) throw Object.assign(new Error(), { code: '23505' });
     const row: InventoryItemRow = {
       id: `inv_${this.items.size + 1}`,
       ...input,
       specifications: input.specifications ?? {},
+      legacySpecifications: input.legacySpecifications ?? null,
+      stockIdentityKey: input.stockIdentityKey ?? null,
+      productTypeId: input.productTypeId ?? null,
       unit: input.unit ?? 'piece',
       onHandQty: 0,
       reservedQty: 0,
@@ -62,7 +73,7 @@ class MemoryInventoryStore implements InventoryStore {
     return row;
   }
 
-  async updateItem(id: string, input: Partial<Pick<InventoryItemRow, 'code' | 'name' | 'itemType' | 'specifications' | 'unit' | 'status'>>) {
+  async updateItem(id: string, input: Parameters<InventoryStore['updateItem']>[1]) {
     const row = this.items.get(id);
     if (!row) return null;
     const updated = { ...row, ...input, updatedAt: new Date() };
@@ -84,6 +95,8 @@ class MemoryInventoryStore implements InventoryStore {
 
   async countHeldReservations(id: string) { return [...this.reservations.values()].filter((row) => row.inventoryItemId === id && row.status === 'HELD').length; }
   async countLinkedVariants(id: string) { return this.linkedVariants.filter((row) => row.inventoryItemId === id).length; }
+  async countMovements(id: string) { return [...this.movements.values()].filter((row) => row.inventoryItemId === id).length; }
+  async countReservations(id: string) { return [...this.reservations.values()].filter((row) => row.inventoryItemId === id).length; }
 
   async listMovements(id: string, query: { page: number; pageSize: number }) {
     const values = [...this.movements.values()].filter((row) => row.inventoryItemId === id).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
@@ -133,25 +146,42 @@ class MemoryInventoryStore implements InventoryStore {
 function inventoryFixture(onHandQty = 10, reservedQty = 0): InventoryItemRow {
   const at = new Date('2026-11-18T10:00:00Z');
   return {
-    id: 'inv_test', code: 'MAT-TEST', name: 'Test blank', itemType: 'Blank', specifications: {},
+    id: 'inv_test', code: 'MAT-TEST', name: 'Test blank', itemType: 'Blank', productTypeId: null, specifications: {}, legacySpecifications: null, stockIdentityKey: null,
     onHandQty, reservedQty, unit: 'piece', status: 'ACTIVE', createdAt: at, updatedAt: at,
   };
 }
 
+const testProductType = {
+  id: 'pty_surface', code: 'surface_blank', name: 'Surface blank', description: null,
+  defaultMetadata: { schemaVersion: 2, attributes: [{ code: 'size_mm', required: true, roles: ['stock_identity', 'customer_selectable'] }] },
+  isActive: true, createdAt: new Date(), updatedAt: new Date(),
+} as ProductTypeRow;
+const testMetadata = {
+  id: 'pmd_size', code: 'size_mm', name: 'Size', dataType: 'number',
+  config: { schemaVersion: 1, required: true, unit: 'mm', min: 1, max: 5000, precision: 0 },
+  isActive: true, createdAt: new Date(), updatedAt: new Date(),
+} as ProductMetadataRow;
+const testCatalog = {
+  getProductType: async (id: string) => id === testProductType.id ? testProductType : null,
+  getProductTypeByCode: async (code: string) => code === testProductType.code ? testProductType : null,
+  getMetadataByCodes: async (codes: string[]) => codes.includes(testMetadata.code) ? [testMetadata] : [],
+} as unknown as CatalogStore;
+
 describe('InventoryService', () => {
   it('creates items at zero stock and rejects duplicate codes', async () => {
     const store = new MemoryInventoryStore();
-    const service = new InventoryService(store);
-    const item = await service.create({ code: 'mat-new', name: '  Blank surface ', itemType: 'Surface blank', specifications: { size: '900x400mm' } });
-    expect(item).toMatchObject({ code: 'MAT-NEW', name: 'Blank surface', onHandQty: 0, reservedQty: 0, availableQty: 0 });
-    await expect(service.create({ code: 'mat-new', name: 'Duplicate', itemType: 'Surface blank' })).rejects.toMatchObject({ code: 'INVENTORY_CODE_EXISTS' });
+    const service = new InventoryService(store, testCatalog);
+    const item = await service.create({ code: 'mat-new', name: '  Blank surface ', productTypeId: testProductType.id, specifications: { size_mm: 900 } });
+    expect(item).toMatchObject({ code: 'MAT-NEW', name: 'Blank surface', onHandQty: 0, reservedQty: 0, availableQty: 0, configurationStatus: 'READY' });
+    await expect(service.create({ code: 'mat-new-2', name: 'Duplicate blank', productTypeId: testProductType.id, specifications: { size_mm: 900 } })).rejects.toMatchObject({ code: 'INVENTORY_IDENTITY_EXISTS' });
+    await expect(service.create({ code: 'mat-new', name: 'Duplicate code', productTypeId: testProductType.id, specifications: { size_mm: 910 } })).rejects.toMatchObject({ code: 'INVENTORY_CODE_EXISTS' });
   });
 
   it('updates descriptive fields without exposing quantity mutation', async () => {
     const store = new MemoryInventoryStore([inventoryFixture(7, 2)]);
     const service = new InventoryService(store);
-    const updated = await service.update('inv_test', { name: '  Updated blank ', itemType: 'Printed surface' });
-    expect(updated).toMatchObject({ name: 'Updated blank', itemType: 'Printed surface', onHandQty: 7, reservedQty: 2, availableQty: 5 });
+    const updated = await service.update('inv_test', { name: '  Updated blank ' });
+    expect(updated).toMatchObject({ name: 'Updated blank', itemType: 'Blank', configurationStatus: 'LEGACY', onHandQty: 7, reservedQty: 2, availableQty: 5 });
   });
 
   it('applies receipts once per matching idempotency key and rejects payload reuse', async () => {

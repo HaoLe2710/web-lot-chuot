@@ -13,10 +13,26 @@ export const PageQuerySchema = Type.Object({
   includeInactive: Type.Optional(Type.Boolean()),
 }, { additionalProperties: false });
 
-export const DefaultMetadataSchema = Type.Object({
-  schemaVersion: Type.Literal(1),
-  fields: Type.Array(CodeSchema, { uniqueItems: true, maxItems: 64 }),
+export const ProductTypeAttributeRoleSchema = Type.Union([
+  Type.Literal('descriptive'),
+  Type.Literal('stock_identity'),
+  Type.Literal('customer_selectable'),
+]);
+export const ProductTypeAttributeRuleSchema = Type.Object({
+  code: CodeSchema,
+  required: Type.Boolean(),
+  roles: Type.Array(ProductTypeAttributeRoleSchema, { minItems: 1, uniqueItems: true }),
 }, { additionalProperties: false });
+export const DefaultMetadataSchema = Type.Union([
+  Type.Object({
+    schemaVersion: Type.Literal(1),
+    fields: Type.Array(CodeSchema, { uniqueItems: true, maxItems: 64 }),
+  }, { additionalProperties: false }),
+  Type.Object({
+    schemaVersion: Type.Literal(2),
+    attributes: Type.Array(ProductTypeAttributeRuleSchema, { uniqueItems: true, maxItems: 64 }),
+  }, { additionalProperties: false }),
+]);
 
 const MetadataOptionSchema = Type.Object({
   value: Type.String({ minLength: 1, maxLength: 120 }),
@@ -30,6 +46,7 @@ export const MetadataConfigSchema = Type.Object({
   min: Type.Optional(Type.Number()),
   max: Type.Optional(Type.Number()),
   step: Type.Optional(Type.Number({ exclusiveMinimum: 0 })),
+  precision: Type.Optional(Type.Integer({ minimum: 0, maximum: 12 })),
   minLength: Type.Optional(Type.Integer({ minimum: 0, maximum: 5000 })),
   maxLength: Type.Optional(Type.Integer({ minimum: 1, maximum: 5000 })),
   options: Type.Optional(Type.Array(MetadataOptionSchema, { minItems: 1, maxItems: 200 })),
@@ -40,7 +57,8 @@ export const ProductOptionConfigSchema = Type.Object({
   options: Type.Array(Type.Object({
     code: CodeSchema,
     label: Type.String({ minLength: 1, maxLength: 120 }),
-    values: Type.Array(Type.String({ minLength: 1, maxLength: 120 }), { minItems: 1, maxItems: 200, uniqueItems: true }),
+    values: Type.Array(Type.String({ minLength: 1, maxLength: 120 }), { maxItems: 200, uniqueItems: true }),
+    valueLabels: Type.Optional(Type.Record(Type.String({ minLength: 1, maxLength: 120 }), Type.String({ minLength: 1, maxLength: 160 }))),
     required: Type.Optional(Type.Boolean()),
   }, { additionalProperties: false }), { maxItems: 32 }),
 }, { additionalProperties: false });
@@ -85,6 +103,7 @@ export const ProductTypeSchema = Type.Object({
   defaultMetadata: DefaultMetadataSchema,
   isActive: Type.Boolean(),
   productCount: Type.Integer({ minimum: 0 }),
+  inventoryItemCount: Type.Integer({ minimum: 0 }),
   ...BaseTimestampsSchema,
 }, { additionalProperties: false });
 
@@ -95,7 +114,7 @@ export const MetadataDefinitionSchema = Type.Object({
   dataType: MetadataTypeSchema,
   config: MetadataConfigSchema,
   isActive: Type.Boolean(),
-  usage: Type.Object({ productTypes: Type.Integer({ minimum: 0 }), products: Type.Integer({ minimum: 0 }) }, { additionalProperties: false }),
+  usage: Type.Object({ productTypes: Type.Integer({ minimum: 0 }), products: Type.Integer({ minimum: 0 }), inventoryItems: Type.Integer({ minimum: 0 }) }, { additionalProperties: false }),
   ...BaseTimestampsSchema,
 }, { additionalProperties: false });
 
@@ -193,11 +212,13 @@ export const PublicProductSchema = Type.Object({
   optionConfig: ProductOptionConfigSchema,
   variants: Type.Array(Type.Object({
     id: IdSchema,
-    sku: Type.String(),
+    sku: Type.Union([Type.String(), Type.Null()]),
     optionValues: VariantOptionValuesSchema,
-    price: VndPriceSchema,
-    currency: Type.Literal('VND'),
+    price: Type.Union([VndPriceSchema, Type.Null()]),
+    currency: Type.Union([Type.Literal('VND'), Type.Null()]),
     isDefault: Type.Boolean(),
+    status: VariantStatusSchema,
+    availability: Type.Union([Type.Literal('AVAILABLE'), Type.Literal('OUT_OF_STOCK'), Type.Literal('UNAVAILABLE')]),
     media: Type.Array(PublicProductMediaSchema, { maxItems: 20 }),
   }, { additionalProperties: false })),
   media: Type.Array(PublicProductMediaSchema, { maxItems: 20 }),
@@ -244,7 +265,7 @@ export const CategoryPatchSchema = Type.Object({
 }, { additionalProperties: false, minProperties: 1 });
 export const VariantInputSchema = Type.Object({
   sku: Type.String({ minLength: 1, maxLength: 100 }),
-  optionValues: VariantOptionValuesSchema,
+  optionValues: Type.Optional(VariantOptionValuesSchema),
   price: VndPriceSchema,
   currency: Type.Optional(Type.Literal('VND')),
   inventoryItemId: Type.Optional(Type.Union([IdSchema, Type.Null()])),
@@ -286,6 +307,29 @@ export const ProductPatchSchema = Type.Object({
   optionConfig: Type.Optional(ProductOptionConfigSchema),
   baseArtworkMediaId: Type.Optional(Type.Union([IdSchema, Type.Null()])),
 }, { additionalProperties: false, minProperties: 1 });
+export const ProductAggregateVariantSchema = Type.Object({
+  id: Type.Optional(IdSchema),
+  sku: Type.String({ minLength: 1, maxLength: 100 }),
+  optionValues: Type.Optional(VariantOptionValuesSchema),
+  price: VndPriceSchema,
+  currency: Type.Optional(Type.Literal('VND')),
+  inventoryItemId: Type.Union([IdSchema, Type.Null()]),
+  printConfig: Type.Optional(PrintConfigSchema),
+  artworkMediaId: Type.Optional(Type.Union([IdSchema, Type.Null()])),
+  isDefault: Type.Boolean(),
+  status: VariantStatusSchema,
+}, { additionalProperties: false });
+export const ProductAggregateSaveSchema = Type.Object({
+  expectedUpdatedAt: TimestampSchema,
+  productTypeId: IdSchema,
+  name: Type.String({ minLength: 1, maxLength: 240 }),
+  slug: SlugSchema,
+  description: Type.Optional(Type.Union([Type.String({ maxLength: 10000 }), Type.Null()])),
+  metadata: Type.Optional(ProductMetadataSchema),
+  baseArtworkMediaId: Type.Optional(Type.Union([IdSchema, Type.Null()])),
+  categories: CategoryAssignmentsSchema.properties.assignments,
+  variants: Type.Array(ProductAggregateVariantSchema, { maxItems: 200 }),
+}, { additionalProperties: false });
 export const PublishSchema = Type.Object({
   violations: Type.Optional(Type.Array(Type.String())),
 });
@@ -309,6 +353,7 @@ export type VariantInput = Static<typeof VariantInputSchema>;
 export type VariantPatch = Static<typeof VariantPatchSchema>;
 export type ProductInput = Static<typeof ProductInputSchema>;
 export type ProductPatch = Static<typeof ProductPatchSchema>;
+export type ProductAggregateSave = Static<typeof ProductAggregateSaveSchema>;
 export type MetadataValues = Static<typeof ProductMetadataSchema>;
 export type ProductOptions = Static<typeof ProductOptionConfigSchema>;
 export type ProductPrintConfig = Static<typeof PrintConfigSchema>;

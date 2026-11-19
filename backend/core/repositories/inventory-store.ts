@@ -11,6 +11,9 @@ export type InventoryItemPageQuery = {
   pageSize: number;
   search?: string;
   itemType?: string;
+  productTypeId?: string;
+  specificationCode?: string;
+  specificationValue?: string;
   status?: 'ACTIVE' | 'INACTIVE';
   sort: 'code' | '-code' | 'name' | '-name' | 'available' | '-available' | 'onHand' | '-onHand' | 'createdAt' | '-createdAt' | 'updatedAt' | '-updatedAt';
 };
@@ -19,7 +22,10 @@ export interface InventoryItemInput {
   code: string;
   name: string;
   itemType: string;
+  productTypeId: string | null;
   specifications: JsonObject;
+  legacySpecifications: JsonObject | null;
+  stockIdentityKey: string | null;
   unit: 'piece';
 }
 
@@ -32,8 +38,10 @@ export interface InventoryStore {
   transaction<T>(work: (store: InventoryStore) => Promise<T>): Promise<T>;
   listItems(query: InventoryItemPageQuery): Promise<{ items: InventoryItemRow[]; total: number }>;
   getItem(id: string, lock?: boolean): Promise<InventoryItemRow | null>;
+  getItemByIdentity(productTypeId: string, stockIdentityKey: string, excludeId?: string): Promise<InventoryItemRow | null>;
+  listIdentityCandidates(productTypeId: string, excludeId?: string, limit?: number): Promise<InventoryItemRow[]>;
   createItem(input: InventoryItemInput): Promise<InventoryItemRow>;
-  updateItem(id: string, input: Partial<Pick<InventoryItemRow, 'code' | 'name' | 'itemType' | 'specifications' | 'unit' | 'status'>>): Promise<InventoryItemRow | null>;
+  updateItem(id: string, input: Partial<Pick<InventoryItemRow, 'code' | 'name' | 'itemType' | 'productTypeId' | 'specifications' | 'legacySpecifications' | 'stockIdentityKey' | 'unit' | 'status'>>): Promise<InventoryItemRow | null>;
   updateCounts(id: string, onHandQty: number, reservedQty: number): Promise<InventoryItemRow | null>;
   listLinkedVariants(id: string): Promise<Array<{
     id: string;
@@ -45,6 +53,8 @@ export interface InventoryStore {
   }>>;
   countHeldReservations(id: string): Promise<number>;
   countLinkedVariants(id: string): Promise<number>;
+  countMovements(id: string): Promise<number>;
+  countReservations(id: string): Promise<number>;
   listMovements(id: string, query: InventoryMovementPageQuery): Promise<{
     items: Array<{ movement: StockMovementRow; actor: { id: string; email: string; displayName: string | null } | null }>;
     total: number;

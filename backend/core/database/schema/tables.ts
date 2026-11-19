@@ -134,7 +134,10 @@ export const inventoryItems = pgTable(
     code: varchar('code', { length: 120 }).notNull(),
     name: varchar('name', { length: 240 }).notNull(),
     itemType: varchar('item_type', { length: 80 }).notNull(),
+    productTypeId: varchar('product_type_id', { length: 32 }).references(() => productTypes.id, { onDelete: 'restrict' }),
     specifications: jsonObject('specifications').notNull().default({}),
+    legacySpecifications: jsonObject('legacy_specifications'),
+    stockIdentityKey: char('stock_identity_key', { length: 64 }),
     onHandQty: integer('on_hand_qty').notNull().default(0),
     reservedQty: integer('reserved_qty').notNull().default(0),
     unit: varchar('unit', { length: 24 }).notNull().default('piece'),
@@ -144,7 +147,11 @@ export const inventoryItems = pgTable(
   },
   (table) => [
     uniqueIndex('inventory_items_code_uq').on(table.code),
+    uniqueIndex('inventory_items_stock_identity_uq')
+      .on(table.productTypeId, table.stockIdentityKey)
+      .where(sql`${table.stockIdentityKey} IS NOT NULL`),
     index('inventory_items_type_status_idx').on(table.itemType, table.status),
+    index('inventory_items_product_type_status_idx').on(table.productTypeId, table.status),
     check('inventory_items_on_hand_ck', sql`${table.onHandQty} >= 0`),
     check('inventory_items_reserved_ck', sql`${table.reservedQty} >= 0`),
     check('inventory_items_available_ck', sql`${table.reservedQty} <= ${table.onHandQty}`),

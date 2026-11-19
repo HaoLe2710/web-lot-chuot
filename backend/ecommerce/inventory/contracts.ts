@@ -5,7 +5,8 @@ import { IdSchema, TimestampSchema, ProblemSchema } from '../catalog/contracts.j
 const InventoryCodeSchema = Type.String({ minLength: 2, maxLength: 120, pattern: '^[A-Z0-9]+(?:-[A-Z0-9]+)*$' });
 const InventoryNameSchema = Type.String({ minLength: 1, maxLength: 240 });
 const ItemTypeSchema = Type.String({ minLength: 1, maxLength: 80 });
-const SpecificationsSchema = Type.Record(Type.String({ minLength: 1, maxLength: 80 }), JsonValueSchema, { maxProperties: 50 });
+const specificationsSchema = () => Type.Record(Type.String({ minLength: 1, maxLength: 80 }), JsonValueSchema, { maxProperties: 50 });
+const legacySpecificationsSchema = () => Type.Record(Type.String({ minLength: 1, maxLength: 80 }), Type.Unknown(), { maxProperties: 50 });
 const ItemStatusSchema = Type.Union([Type.Literal('ACTIVE'), Type.Literal('INACTIVE')]);
 
 export const InventoryItemSchema = Type.Object({
@@ -13,7 +14,12 @@ export const InventoryItemSchema = Type.Object({
   code: InventoryCodeSchema,
   name: InventoryNameSchema,
   itemType: ItemTypeSchema,
-  specifications: SpecificationsSchema,
+  productTypeId: Type.Union([Type.String({ minLength: 3, maxLength: 32 }), Type.Null()]),
+  productType: Type.Union([Type.Object({ id: Type.String({ minLength: 3, maxLength: 32 }), code: Type.String(), name: Type.String() }, { additionalProperties: false }), Type.Null()]),
+  specifications: specificationsSchema(),
+  legacySpecifications: Type.Union([legacySpecificationsSchema(), Type.Null()]),
+  configurationStatus: Type.Union([Type.Literal('READY'), Type.Literal('LEGACY'), Type.Literal('NEEDS_REVIEW')]),
+  configurationIssues: Type.Array(Type.String()),
   onHandQty: Type.Integer({ minimum: 0 }),
   reservedQty: Type.Integer({ minimum: 0 }),
   availableQty: Type.Integer({ minimum: 0 }),
@@ -26,16 +32,21 @@ export const InventoryItemSchema = Type.Object({
 export const InventoryItemInputSchema = Type.Object({
   code: InventoryCodeSchema,
   name: InventoryNameSchema,
-  itemType: ItemTypeSchema,
-  specifications: Type.Optional(SpecificationsSchema),
+  productTypeId: Type.Optional(IdSchema),
+  /** Deprecated compatibility input. It must identify an existing Product Type code. */
+  itemType: Type.Optional(ItemTypeSchema),
+  specifications: Type.Optional(specificationsSchema()),
   unit: Type.Optional(Type.Literal('piece')),
 }, { additionalProperties: false });
 
 export const InventoryItemPatchSchema = Type.Object({
   code: Type.Optional(InventoryCodeSchema),
   name: Type.Optional(InventoryNameSchema),
+  productTypeId: Type.Optional(IdSchema),
+  /** Deprecated compatibility input. */
   itemType: Type.Optional(ItemTypeSchema),
-  specifications: Type.Optional(SpecificationsSchema),
+  specifications: Type.Optional(specificationsSchema()),
+  legacyFieldMappings: Type.Optional(Type.Record(Type.String({ minLength: 1, maxLength: 80 }), Type.String({ minLength: 1, maxLength: 64 }))),
   unit: Type.Optional(Type.Literal('piece')),
   status: Type.Optional(ItemStatusSchema),
 }, { additionalProperties: false, minProperties: 1 });
@@ -45,6 +56,9 @@ export const InventoryItemQuerySchema = Type.Object({
   pageSize: Type.Optional(Type.Integer({ minimum: 1, maximum: 100 })),
   search: Type.Optional(Type.String({ maxLength: 120 })),
   itemType: Type.Optional(Type.String({ minLength: 1, maxLength: 80 })),
+  productTypeId: Type.Optional(IdSchema),
+  specificationCode: Type.Optional(Type.String({ minLength: 1, maxLength: 64, pattern: '^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$' })),
+  specificationValue: Type.Optional(Type.String({ maxLength: 120 })),
   status: Type.Optional(ItemStatusSchema),
   sort: Type.Optional(Type.Union([
     Type.Literal('code'), Type.Literal('-code'), Type.Literal('name'), Type.Literal('-name'),
@@ -65,6 +79,35 @@ export const InventoryVariantLinkSchema = Type.Object({
 export const InventoryDetailSchema = Type.Object({
   item: InventoryItemSchema,
   variants: Type.Array(InventoryVariantLinkSchema),
+}, { additionalProperties: false });
+
+export const InventoryIdentityCheckSchema = Type.Object({
+  productTypeId: IdSchema,
+  specifications: specificationsSchema(),
+  excludeItemId: Type.Optional(IdSchema),
+}, { additionalProperties: false });
+
+const identityItem = () => Type.Object({
+  id: Type.String({ minLength: 3, maxLength: 32 }),
+  code: InventoryCodeSchema,
+  name: InventoryNameSchema,
+  productTypeId: Type.Union([Type.String({ minLength: 3, maxLength: 32 }), Type.Null()]),
+  productType: Type.Union([Type.Object({ id: Type.String({ minLength: 3, maxLength: 32 }), code: Type.String(), name: Type.String() }, { additionalProperties: false }), Type.Null()]),
+  onHandQty: Type.Integer({ minimum: 0 }),
+  reservedQty: Type.Integer({ minimum: 0 }),
+  availableQty: Type.Integer({ minimum: 0 }),
+  status: ItemStatusSchema,
+  configurationStatus: Type.Union([Type.Literal('READY'), Type.Literal('LEGACY'), Type.Literal('NEEDS_REVIEW')]),
+}, { additionalProperties: false });
+export const InventoryIdentityCandidateSchema = Type.Object({
+  item: identityItem(),
+  matchingAttributes: Type.Array(Type.String()),
+  differingAttributes: Type.Array(Type.String()),
+}, { additionalProperties: false });
+export const InventoryIdentityCheckResultSchema = Type.Object({
+  identityKey: Type.String({ minLength: 64, maxLength: 64 }),
+  exactMatches: Type.Array(identityItem()),
+  similarMatches: Type.Array(InventoryIdentityCandidateSchema),
 }, { additionalProperties: false });
 
 export const StockMovementSchema = Type.Object({

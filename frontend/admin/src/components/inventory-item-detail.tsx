@@ -6,7 +6,7 @@ import * as AlertDialog from '@radix-ui/react-alert-dialog';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
-import type { InventoryDetail, InventoryMovement } from '@pod/global';
+import type { InventoryDetail, InventoryMovement, MetadataItem, ProductTypeItem } from '@pod/global';
 import { api } from '@/lib/api';
 
 const numberFormat = new Intl.NumberFormat('vi-VN');
@@ -36,8 +36,18 @@ function movementLabel(type: InventoryMovement['movementType']): string {
   }
 }
 
+function specificationLabel(definition: MetadataItem | undefined, value: unknown): string {
+  if (Array.isArray(value)) return value.map((entry) => specificationLabel(definition, entry)).join(', ');
+  if (typeof value === 'boolean') return value ? 'Có' : 'Không';
+  if (typeof value !== 'string' && typeof value !== 'number') return value === undefined ? 'Chưa có giá trị' : 'Giá trị phức tạp · cần rà soát';
+  const option = definition?.config.options?.find((entry) => entry.value === String(value));
+  return `${option?.label ?? String(value)}${definition?.config.unit ? ` ${definition.config.unit}` : ''}`;
+}
+
 export function InventoryItemDetail({ itemId }: Readonly<{ itemId: string }>) {
   const [detail, setDetail] = useState<InventoryDetail | null>(null);
+  const [productType, setProductType] = useState<ProductTypeItem | null>(null);
+  const [metadataDefinitions, setMetadataDefinitions] = useState<MetadataItem[]>([]);
   const [movements, setMovements] = useState<InventoryMovement[]>([]);
   const [movementPage, setMovementPage] = useState(1);
   const [movementTotal, setMovementTotal] = useState(0);
@@ -63,9 +73,28 @@ export function InventoryItemDetail({ itemId }: Readonly<{ itemId: string }>) {
       if (detailResult.error || movementResult.error) {
         setError(detailResult.error?.detail ?? movementResult.error?.detail ?? 'Không tải được thông tin vật tư.');
       } else {
-        setDetail(detailResult.data.data);
+        const itemDetail = detailResult.data.data;
+        setDetail(itemDetail);
         setMovements(movementResult.data.data);
         setMovementTotal(movementResult.data.meta.total);
+        if (itemDetail.item.productTypeId) {
+          const typeResult = await api.GET('/api/v1/admin/catalog/product-types/{id}', { params: { path: { id: itemDetail.item.productTypeId } } });
+          setProductType(typeResult.data?.data ?? null);
+          const allDefinitions: MetadataItem[] = [];
+          let page = 1;
+          let totalPages = 1;
+          do {
+            const metadataResult = await api.GET('/api/v1/admin/catalog/metadata', { params: { query: { page, pageSize: 100, includeInactive: true } } });
+            if (metadataResult.error) break;
+            allDefinitions.push(...metadataResult.data.data);
+            totalPages = metadataResult.data.meta.totalPages;
+            page += 1;
+          } while (page <= totalPages);
+          setMetadataDefinitions(allDefinitions);
+        } else {
+          setProductType(null);
+          setMetadataDefinitions([]);
+        }
       }
     } catch {
       setError('Không kết nối được API kho vật tư.');
@@ -150,15 +179,22 @@ export function InventoryItemDetail({ itemId }: Readonly<{ itemId: string }>) {
   if (!detail) return null;
 
   const { item, variants } = detail;
+  const configuredCodes = productType?.defaultMetadata.schemaVersion === 2
+    ? productType.defaultMetadata.attributes.map((rule) => rule.code)
+    : productType?.defaultMetadata.fields ?? [];
+  const definedSpecifications = configuredCodes.map((code) => ({ code, definition: metadataDefinitions.find((entry) => entry.code === code) })).filter(({ definition }) => Boolean(definition));
+  const unknownSpecificationEntries = Object.entries(item.specifications).filter(([code]) => !configuredCodes.includes(code));
+  const legacyEntries = item.legacySpecifications ? Object.entries(item.legacySpecifications) : !item.productTypeId ? Object.entries(item.specifications) : [];
   const totalPages = Math.max(1, Math.ceil(movementTotal / pageSize));
   return <div className="mx-auto max-w-7xl">
     <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-      <div><Link href="/inventory" className="text-xs font-semibold text-vivid-cobalt hover:underline">← Kho hàng</Link><p className="mt-4 text-xs font-bold uppercase tracking-[.16em] text-vivid-cobalt">{item.code}</p><h1 className="mt-1 text-3xl font-semibold tracking-[-.04em]">{item.name}</h1><p className="mt-2 text-sm text-deep-ink/70">{item.itemType} · {item.unit} · {item.status === 'ACTIVE' ? 'Đang sử dụng' : 'Ngừng sử dụng'}</p></div>
+      <div><Link href="/inventory" className="text-xs font-semibold text-vivid-cobalt hover:underline">← Kho hàng</Link><p className="mt-4 text-xs font-bold uppercase tracking-[.16em] text-vivid-cobalt">{item.code}</p><h1 className="mt-1 text-3xl font-semibold tracking-[-.04em]">{item.name}</h1><p className="mt-2 text-sm text-deep-ink/70">{item.productType?.name ?? 'Chưa phân loại'} · {item.unit} · {item.status === 'ACTIVE' ? 'Đang sử dụng' : 'Ngừng sử dụng'}</p></div>
       <Link href={`/inventory/${item.id}/edit`} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-line bg-white px-4 text-sm font-semibold hover:bg-ice-white">Chỉnh sửa vật tư</Link>
     </div>
 
     {error && <div role="alert" className="mt-5 rounded-xl border border-[#F0C4B7] bg-[#FFF4F0] p-4 text-sm text-[#8F3220]">{error}{pending?.outcomeUnknown && <button type="button" onClick={() => setDialogOpen(true)} className="ml-2 font-semibold text-vivid-cobalt underline">Thử lại cùng yêu cầu</button>}</div>}
     {success && <div role="status" className="mt-5 rounded-xl border border-[#B8DEC3] bg-[#EFF8F1] p-4 text-sm text-[#28633B]">{success}</div>}
+    {item.configurationStatus !== 'READY' && <div role="status" className="mt-5 rounded-xl border border-[#E9B44C] bg-[#FFF8E5] p-4"><p className="text-sm font-semibold text-[#715616]">{item.configurationStatus === 'LEGACY' ? 'Phôi legacy · cần ánh xạ thủ công' : 'Cấu hình cần rà soát'}</p><ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-[#715616]">{item.configurationIssues.map((issue) => <li key={issue}>{issue}</li>)}</ul><Link href={`/inventory/${item.id}/edit`} className="mt-3 inline-flex text-xs font-semibold text-vivid-cobalt underline">Rà soát và ánh xạ phôi</Link></div>}
 
     <section className="mt-6 grid gap-3 sm:grid-cols-3" aria-label="Số lượng tồn kho">
       {[['On hand', item.onHandQty, 'Tồn vật lý hiện tại'], ['Reserved', item.reservedQty, 'Đã giữ cho order items'], ['Available', item.availableQty, 'Còn có thể phân bổ']].map(([label, value, help]) => <article key={String(label)} className="rounded-2xl border border-line bg-white p-5"><p className="text-xs font-semibold uppercase tracking-wide text-muted">{label}</p><p className="mt-2 text-3xl font-semibold tabular-nums">{numberFormat.format(Number(value))}<span className="ml-2 text-sm font-medium text-muted">{item.unit}</span></p><p className="mt-1 text-xs text-muted">{help}</p></article>)}
@@ -167,8 +203,11 @@ export function InventoryItemDetail({ itemId }: Readonly<{ itemId: string }>) {
     <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(19rem,.8fr)]">
       <section className="rounded-2xl border border-line bg-white p-5 sm:p-6">
         <h2 className="text-lg font-semibold">Thông tin vật tư</h2>
-        <dl className="mt-4 grid gap-4 sm:grid-cols-2"><div><dt className="text-xs text-muted">Mã vật tư</dt><dd className="mt-1 font-mono text-sm font-semibold">{item.code}</dd></div><div><dt className="text-xs text-muted">Loại</dt><dd className="mt-1 text-sm font-medium">{item.itemType}</dd></div><div><dt className="text-xs text-muted">Đơn vị</dt><dd className="mt-1 text-sm font-medium">{item.unit}</dd></div><div><dt className="text-xs text-muted">Cập nhật</dt><dd className="mt-1 text-sm font-medium">{new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(item.updatedAt))}</dd></div></dl>
-        <h3 className="mt-6 text-sm font-semibold">Thông số</h3><pre className="mt-2 max-h-56 overflow-auto rounded-xl bg-ice-white p-3 text-xs leading-5">{JSON.stringify(item.specifications, null, 2)}</pre>
+        <dl className="mt-4 grid gap-4 sm:grid-cols-2"><div><dt className="text-xs text-muted">Mã phôi</dt><dd className="mt-1 font-mono text-sm font-semibold">{item.code}</dd></div><div><dt className="text-xs text-muted">Product Type</dt><dd className="mt-1 text-sm font-medium">{item.productType?.name ?? 'Cần rà soát'}</dd></div><div><dt className="text-xs text-muted">Đơn vị</dt><dd className="mt-1 text-sm font-medium">{item.unit}</dd></div><div><dt className="text-xs text-muted">Cập nhật</dt><dd className="mt-1 text-sm font-medium">{new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(item.updatedAt))}</dd></div></dl>
+        <h3 className="mt-6 text-sm font-semibold">Thông số theo Product Type</h3>
+        {definedSpecifications.length > 0 ? <dl className="mt-2 divide-y divide-line rounded-xl border border-line">{definedSpecifications.map(({ code, definition }) => <div key={code} className="flex items-start justify-between gap-4 px-3 py-3 text-sm"><dt className="text-muted">{definition!.name}</dt><dd className="text-right font-medium">{specificationLabel(definition, item.specifications[code])}</dd></div>)}</dl> : <p className="mt-2 rounded-xl bg-ice-white p-3 text-sm text-muted">Không có thuộc tính cấu hình đã chuẩn hóa.</p>}
+        {unknownSpecificationEntries.length > 0 && <div className="mt-3 rounded-xl border border-[#E9B44C] p-3"><p className="text-xs font-semibold text-[#715616]">Các trường chưa nhận diện</p><dl className="mt-2 divide-y divide-line">{unknownSpecificationEntries.map(([code, value]) => <div key={code} className="flex items-start justify-between gap-4 py-2 text-xs"><dt className="font-mono text-muted">{code}</dt><dd className="text-right">{specificationLabel(undefined, value)}</dd></div>)}</dl></div>}
+        {legacyEntries.length > 0 && <details className="mt-3 rounded-xl bg-ice-white p-3"><summary className="cursor-pointer text-xs font-semibold text-vivid-cobalt">Dữ liệu gốc được giữ lại · {legacyEntries.length} trường</summary><dl className="mt-2 divide-y divide-line">{legacyEntries.map(([code, value]) => <div key={code} className="flex items-start justify-between gap-4 py-2 text-xs"><dt className="font-mono text-muted">{code}</dt><dd className="text-right">{specificationLabel(undefined, value)}</dd></div>)}</dl></details>}
       </section>
 
       <div className="space-y-5">

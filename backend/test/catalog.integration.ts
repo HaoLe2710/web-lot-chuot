@@ -213,8 +213,9 @@ describe('catalog lifecycle on PostgreSQL', () => {
     expect(responseData<Array<{ id: string; slug: string }>>(publicList)).toEqual([expect.objectContaining({ id: productId, slug: productSlug })]);
     const publicDetail = await app.inject({ method: 'GET', url: `/api/v1/products/${productSlug}` });
     expect(publicDetail.statusCode).toBe(200);
-    const publicProduct = responseData<{ variants: Array<{ sku: string; isDefault: boolean }>; metadata: unknown[] }>(publicDetail);
-    expect(publicProduct.variants.map(({ sku }) => sku)).toEqual([skuSmall, skuLarge]);
+    const publicProduct = responseData<{ variants: Array<{ sku: string | null; isDefault: boolean; status: string; availability: string }>; metadata: unknown[] }>(publicDetail);
+    expect(publicProduct.variants.map(({ sku }) => sku)).toEqual([skuSmall, null, skuLarge]);
+    expect(publicProduct.variants[1]).toMatchObject({ sku: null, status: 'INACTIVE', availability: 'UNAVAILABLE' });
     expect(publicProduct.variants.find(({ sku }) => sku === skuSmall)?.isDefault).toBe(true);
     expect(JSON.stringify(publicProduct)).not.toContain('Catalog note only.');
 

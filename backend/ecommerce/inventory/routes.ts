@@ -1,4 +1,4 @@
-import { Type, type Static } from '@sinclair/typebox';
+import { Type, type Static, type TSchema } from '@sinclair/typebox';
 import type { FastifyInstance, FastifyRequest, preHandlerHookHandler } from 'fastify';
 import type { IdentityService } from '../../identity/identity-service.js';
 import { DomainError } from '../../core/shared/domain-error.js';
@@ -10,6 +10,8 @@ import {
   InventoryItemPatchSchema,
   InventoryItemQuerySchema,
   InventoryItemSchema,
+  InventoryIdentityCheckSchema,
+  InventoryIdentityCheckResultSchema,
   InventoryMutationResultSchema,
   InventoryMovementPageEnvelopeSchema,
   InventoryPageEnvelope,
@@ -34,7 +36,7 @@ const AllErrors = {
   500: InventoryProblemSchema,
   503: InventoryProblemSchema,
 };
-const Envelope = <T extends typeof InventoryItemSchema>(schema: T) => Type.Object({ data: schema }, { additionalProperties: false });
+const Envelope = <T extends TSchema>(schema: T) => Type.Object({ data: schema }, { additionalProperties: false });
 
 function bearer(value: string | undefined): string | undefined {
   return value?.startsWith('Bearer ') ? value.slice(7).trim() : undefined;
@@ -79,6 +81,15 @@ export function registerInventoryRoutes(
     const result = await services.inventory.list(request.query);
     return { data: result.data, meta: result.meta };
   });
+
+  app.post<{ Body: Static<typeof InventoryIdentityCheckSchema> }>('/api/v1/admin/inventory/identity-check', {
+    preHandler: read,
+    schema: {
+      operationId: 'adminCheckInventoryIdentity', tags: ['Admin Inventory'], summary: 'Check exact and similar physical blank identities',
+      body: InventoryIdentityCheckSchema, security: [{ bearerAuth: [] }],
+      response: { 200: Envelope(InventoryIdentityCheckResultSchema), ...AllErrors },
+    },
+  }, async (request) => ({ data: await services.inventory.checkIdentity(request.body) }));
 
   app.post<{ Body: Static<typeof InventoryItemInputSchema> }>('/api/v1/admin/inventory/items', {
     preHandler: create,

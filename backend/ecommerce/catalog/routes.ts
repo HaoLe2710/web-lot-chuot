@@ -16,6 +16,7 @@ import {
   PageQuerySchema,
   ProductInputSchema,
   ProductPatchSchema,
+  ProductAggregateSaveSchema,
   ProductTypeInputSchema,
   ProductTypePatchSchema,
   ProductTypeSchema,
@@ -202,6 +203,11 @@ export function registerCatalogRoutes(app: FastifyInstance, services: CatalogRou
     preHandler: update,
     schema: { operationId: 'adminUpdateProduct', tags: ['Admin Catalog'], summary: 'Update a product', params: IdParamsSchema, body: ProductPatchSchema, security: [{ bearerAuth: [] }], response: { 200: Envelope(AdminProductDetailSchema), ...AllErrors } },
   }, async (request) => ({ data: await services.products.update(request.params.id, request.body) }));
+
+  app.put<{ Params: Static<typeof IdParamsSchema>; Body: Static<typeof ProductAggregateSaveSchema> }>('/api/v1/admin/catalog/products/:id/aggregate', {
+    preHandler: update,
+    schema: { operationId: 'adminSaveProductAggregate', tags: ['Admin Catalog'], summary: 'Save product details, categories, and variants atomically', params: IdParamsSchema, body: ProductAggregateSaveSchema, security: [{ bearerAuth: [] }], response: { 200: Envelope(AdminProductDetailSchema), ...AllErrors } },
+  }, async (request) => ({ data: await services.products.saveAggregate(request.params.id, request.body) }));
 
   app.put<{ Params: Static<typeof IdParamsSchema>; Body: Static<typeof CategoryAssignmentsSchema> }>('/api/v1/admin/catalog/products/:id/categories', {
     preHandler: update,

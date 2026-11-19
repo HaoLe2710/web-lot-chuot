@@ -4,14 +4,13 @@ import { useEffect, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { api } from '@/lib/api';
 
-const navigation = [
-  { href: '/', label: 'Tổng quan', icon: '◫' },
-  { href: '/products', label: 'Sản phẩm', icon: '▧' },
-  { href: '/categories', label: 'Danh mục', icon: '⌘' },
-  { href: '/product-types', label: 'Loại sản phẩm', icon: '◈' },
-  { href: '/metadata', label: 'Thuộc tính', icon: '≋' },
-  { href: '/inventory', label: 'Kho hàng', icon: '▤' },
+const navigationGroups = [
+  { title: 'Tổng quan', items: [{ href: '/', label: 'Bảng điều khiển', icon: '◫' }] },
+  { title: 'Sản phẩm', items: [{ href: '/products', label: 'Sản phẩm', icon: '▧' }, { href: '/categories', label: 'Danh mục', icon: '⌘' }] },
+  { title: 'Cấu hình sản phẩm', items: [{ href: '/product-types', label: 'Loại sản phẩm', icon: '◈' }, { href: '/metadata', label: 'Thư viện thuộc tính', icon: '≋' }] },
+  { title: 'Kho hàng', items: [{ href: '/inventory', label: 'Phôi và tồn kho', icon: '▤' }] },
 ];
+const navigation = navigationGroups.flatMap((group) => group.items);
 
 export function AdminShell({ children }: Readonly<{ children: React.ReactNode }>) {
   const pathname = usePathname();
@@ -66,14 +65,16 @@ export function AdminShell({ children }: Readonly<{ children: React.ReactNode }>
           <span className="grid h-10 w-10 place-items-center rounded-2xl bg-vivid-cobalt text-lg font-bold text-white">P</span>
           <span>Studio quản trị</span>
         </a>
-        <nav aria-label="Điều hướng quản trị" className="mt-7">
-          <p className="px-3 text-[10px] font-bold uppercase tracking-[0.16em] text-muted">Danh mục</p>
-          <ul className="mt-2 grid grid-cols-2 gap-1 sm:grid-cols-3 lg:grid-cols-1">
-            {navigation.map((item) => {
-              const active = item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
-              return <li key={item.href}><a href={item.href} aria-current={active ? 'page' : undefined} className={`flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors ${active ? 'bg-[#EAF0FF] text-vivid-cobalt' : 'text-deep-ink/75 hover:bg-ice-white hover:text-deep-ink'}`}><span aria-hidden="true" className="w-4 text-center text-base">{item.icon}</span>{item.label}</a></li>;
-            })}
-          </ul>
+        <nav aria-label="Điều hướng quản trị" className="mt-7 space-y-5">
+          {navigationGroups.map((group) => <section key={group.title} aria-label={group.title}>
+            <h2 className="px-3 text-[10px] font-bold uppercase tracking-[0.14em] text-muted">{group.title}</h2>
+            <ul className="mt-2 grid grid-cols-2 gap-1 sm:grid-cols-3 lg:grid-cols-1">
+              {group.items.map((item) => {
+                const active = item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
+                return <li key={item.href}><a href={item.href} aria-current={active ? 'page' : undefined} className={`flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-vivid-cobalt ${active ? 'bg-[#EAF0FF] text-vivid-cobalt' : 'text-deep-ink/75 hover:bg-ice-white hover:text-deep-ink'}`}><span aria-hidden="true" className="w-4 text-center text-base">{item.icon}</span>{item.label}</a></li>;
+              })}
+            </ul>
+          </section>)}
         </nav>
         <div className="mt-7 hidden rounded-2xl bg-sunny-yellow/60 p-4 text-xs leading-5 text-deep-ink lg:block">
           <p className="font-semibold">Studio POD</p>
