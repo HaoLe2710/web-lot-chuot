@@ -51,4 +51,4 @@ ALTER TABLE public.inventory_items
 4. Thực hiện mapping Legacy theo từng batch được review; không tự gộp kho.
 5. Sau đó mới cân nhắc policy deprecate V1; policy này chưa được chọn.
 
-CI, commit/push và deployment vẫn đang chờ; migration đã sẵn sàng theo thứ tự tương thích.
+Commit `23f54771359b67894ff6f6c1407c503d1c722964` đã được push lên `dev`. GitHub Actions run `44593578675` thành công; Hostless xác nhận đúng commit và readiness. Netlify Admin Dev đã được tải lại trực tiếp và render form V2. Build Hook job báo đã nhận yêu cầu build; CI không chờ kết quả deploy Netlify, vì vậy xác nhận Admin route trực tiếp là bằng chứng runtime hiện có. Customer runtime chưa kiểm tra.

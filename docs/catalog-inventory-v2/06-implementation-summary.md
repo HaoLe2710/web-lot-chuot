@@ -30,14 +30,14 @@ Tạo additive migration `backend/core/database/migrations/0002_catalog_inventor
 | Local typecheck/lint/unit tests/build/OpenAPI/migration syntax | **LOCAL TEST PASS**. |
 | PostgreSQL migration/integration/concurrency | Migration trên disposable local PostgreSQL **PASS**; migration `0002` trên Aiven Dev **PASS** sau phê duyệt. Integration assertions nghiệp vụ đã pass nhưng hook cleanup fail ở thứ tự xóa. Thứ tự cleanup đã sửa nhưng theo chỉ đạo mới chưa chạy lại (**NOT VERIFIED**). |
 | Admin/Customer full E2E, Accessibility full flow | **NOT RUN / NOT VERIFIED**. |
-| CI, push, Dev deploy, Dev functional | **PENDING**. CI auto-deploys after quality/readiness but does not run DB migration; migration `0002` đã apply trước khi push theo trình tự đã duyệt. |
-| Full definition of done | **Chưa đạt xác nhận đầy đủ** cho đến khi deploy thành công và Admin-to-storefront E2E chạy trên Dev; không tuyên bố rollout-ready. |
+| CI, push, Dev deploy, Dev functional | **PARTIAL PASS**. Commit `23f5477` pushed; GitHub Actions `44593578675` success; Hostless readiness pass; Admin Dev route `/inventory/new` trực tiếp render UI V2 sau reload. Customer runtime và Netlify build status ngoài việc hook nhận yêu cầu chưa xác minh đầy đủ. |
+| Full definition of done | **Chưa đạt xác nhận đầy đủ**: Product Type `Lót chuột` hiện vẫn V1; Customer/Admin-to-storefront E2E, receipt, Product/Variant save, media và publish trên Dev chưa chạy. |
 
 ## Giới hạn và bước tiếp theo trước Cart/Checkout
 
 1. Không triển khai Checkout, Payment, Shipping, order lifecycle, finished-stock, BOM, production renderer hoặc Shopify sync.
 2. Migration `0002` đã được phê duyệt và áp dụng lên Aiven Dev; workflow CI không tự migrate.
-3. Push branch `dev` để CI deploy Backend trước, rồi Admin/Customer sau Backend readiness.
+3. Đã push branch `dev`; Backend readiness pass và Admin Dev UI V2 đã được xác minh sau reload.
 4. Chạy Playwright Admin/Customer toàn workflow trên Dev: metadata → Product Type → blank → receipt → Product/Variants → Gallery → publish → customer selection; kiểm tra fixture cleanup.
 5. Trước khi chạy cloud fixtures, xác nhận cloud state sau integration-test incident bằng quy trình read-only; cloud E2E tạo records `E2E_DEV_*` và không có delete API để dọn chúng.
 

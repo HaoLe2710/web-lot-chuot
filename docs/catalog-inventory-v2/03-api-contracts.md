@@ -49,4 +49,4 @@ Response lỗi là RFC 9457 Problem Details, có code để UI hướng người
 
 ## Migration contract
 
-V1 Product Type configs và Inventory rows chưa mapping vẫn đọc được. V2 field roles schema-versioned. API thay đổi được công bố qua generated OpenAPI/client. Migration `0002` đã áp dụng lên Aiven Dev; code và API chưa deploy.
+V1 Product Type configs và Inventory rows chưa mapping vẫn đọc được. V2 field roles schema-versioned. API thay đổi được công bố qua generated OpenAPI/client. Migration `0002` đã áp dụng lên Aiven Dev; commit `23f5477` đã deploy lên Hostless sau readiness. Admin Dev đã tải được Product Type/Metadata và render form mới; Customer runtime chưa xác minh.
