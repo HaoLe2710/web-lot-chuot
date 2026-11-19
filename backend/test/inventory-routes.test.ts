@@ -70,6 +70,27 @@ describe('inventory HTTP authorization and request validation', () => {
     } finally { await app.close(); }
   });
 
+  it('rejects a stock receipt without Idempotency-Key before calling InventoryService', async () => {
+    const inventoryService = inventory();
+    const app = await buildApp({
+      config: loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' }),
+      identity: identity(),
+      inventory: inventoryService,
+    });
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: `/api/v1/admin/inventory/items/${item.id}/receipts`,
+        headers: { authorization: 'Bearer admin' },
+        payload: { quantity: 100, note: 'Initial stock' },
+      });
+
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toMatchObject({ code: 'INVALID_REQUEST' });
+      expect(inventoryService.receive).not.toHaveBeenCalled();
+    } finally { await app.close(); }
+  });
+
   it('requires inventory:adjust and fails writes closed when the database role is unsafe', async () => {
     const readOnlyApp = await makeApp();
     try {

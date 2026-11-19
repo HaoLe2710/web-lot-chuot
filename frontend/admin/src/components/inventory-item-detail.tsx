@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import * as AlertDialog from '@radix-ui/react-alert-dialog';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -22,7 +22,9 @@ type ReceiptFormValues = z.input<typeof receiptSchema>;
 type ReceiptValues = z.output<typeof receiptSchema>;
 type AdjustmentFormValues = z.input<typeof adjustmentSchema>;
 type AdjustmentValues = z.output<typeof adjustmentSchema>;
-type PendingOperation = { kind: 'receipt'; quantity: number; note: string } | { kind: 'adjustment'; quantityDelta: number; reason: string };
+type PendingOperation =
+  | { kind: 'receipt'; quantity: number; note: string; idempotencyKey: string; outcomeUnknown?: boolean }
+  | { kind: 'adjustment'; quantityDelta: number; reason: string; idempotencyKey: string; outcomeUnknown?: boolean };
 const inputClass = 'min-h-11 w-full rounded-xl border border-line bg-white px-3 text-sm outline-none focus:border-vivid-cobalt focus:ring-4 focus:ring-vivid-cobalt/10';
 
 function movementLabel(type: InventoryMovement['movementType']): string {
@@ -45,6 +47,7 @@ export function InventoryItemDetail({ itemId }: Readonly<{ itemId: string }>) {
   const [pending, setPending] = useState<PendingOperation | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const submittingRef = useRef(false);
   const pageSize = 20;
   const receiptForm = useForm<ReceiptFormValues, unknown, ReceiptValues>({ resolver: zodResolver(receiptSchema), defaultValues: { quantity: '', note: '' } });
   const adjustmentForm = useForm<AdjustmentFormValues, unknown, AdjustmentValues>({ resolver: zodResolver(adjustmentSchema), defaultValues: { quantityDelta: '', reason: '' } });
@@ -74,44 +77,68 @@ export function InventoryItemDetail({ itemId }: Readonly<{ itemId: string }>) {
   useEffect(() => { void load(); }, [load]);
 
   function prepareReceipt(values: ReceiptValues) {
+    if (pending?.outcomeUnknown) {
+      setError('Hãy xác nhận lại thao tác đang chờ trước khi bắt đầu biến động kho khác.');
+      return;
+    }
     setSuccess('');
-    setPending({ kind: 'receipt', quantity: values.quantity, note: values.note });
+    setError('');
+    setPending({ kind: 'receipt', quantity: values.quantity, note: values.note, idempotencyKey: crypto.randomUUID() });
     setDialogOpen(true);
   }
 
   function prepareAdjustment(values: AdjustmentValues) {
+    if (pending?.outcomeUnknown) {
+      setError('Hãy xác nhận lại thao tác đang chờ trước khi bắt đầu biến động kho khác.');
+      return;
+    }
     setSuccess('');
-    setPending({ kind: 'adjustment', quantityDelta: values.quantityDelta, reason: values.reason });
+    setError('');
+    setPending({ kind: 'adjustment', quantityDelta: values.quantityDelta, reason: values.reason, idempotencyKey: crypto.randomUUID() });
     setDialogOpen(true);
   }
 
   async function confirmOperation() {
-    if (!pending) return;
+    if (!pending || submittingRef.current) return;
+    submittingRef.current = true;
     setSubmitting(true);
     setError('');
-    const idempotencyKey = crypto.randomUUID();
-    const result = pending.kind === 'receipt'
-      ? await api.POST('/api/v1/admin/inventory/items/{id}/receipts', {
-          params: { path: { id: itemId }, header: { 'idempotency-key': idempotencyKey } },
-          body: { quantity: pending.quantity, ...(pending.note ? { note: pending.note } : {}) },
-        })
-      : await api.POST('/api/v1/admin/inventory/items/{id}/adjustments', {
-          params: { path: { id: itemId }, header: { 'idempotency-key': idempotencyKey } },
-          body: { quantityDelta: pending.quantityDelta, reason: pending.reason },
-        });
-    if (result.error) {
-      setError(result.error.detail ?? 'Không ghi được biến động kho.');
-      setSubmitting(false);
+    try {
+      const result = pending.kind === 'receipt'
+        ? await api.POST('/api/v1/admin/inventory/items/{id}/receipts', {
+            params: { path: { id: itemId }, header: { 'idempotency-key': pending.idempotencyKey } },
+            body: { quantity: pending.quantity, ...(pending.note ? { note: pending.note } : {}) },
+          })
+        : await api.POST('/api/v1/admin/inventory/items/{id}/adjustments', {
+            params: { path: { id: itemId }, header: { 'idempotency-key': pending.idempotencyKey } },
+            body: { quantityDelta: pending.quantityDelta, reason: pending.reason },
+          });
+      if (result.error) {
+        const status = result.response.status;
+        if (status === 408 || status >= 500) {
+          setPending({ ...pending, outcomeUnknown: true });
+          setError('Chưa xác nhận được kết quả ghi kho. Tồn kho có thể đã thay đổi; hãy thử lại chính thao tác này để dùng cùng mã yêu cầu.');
+        } else {
+          setPending(null);
+          setError(result.error.detail ?? 'Không ghi được biến động kho.');
+        }
+        setDialogOpen(false);
+        return;
+      }
+      setSuccess(pending.kind === 'receipt' ? 'Đã ghi nhận phiếu nhập kho.' : 'Đã ghi nhận điều chỉnh tồn kho.');
+      setPending(null);
       setDialogOpen(false);
-      return;
+      receiptForm.reset({ quantity: '', note: '' });
+      adjustmentForm.reset({ quantityDelta: '', reason: '' });
+      await load();
+    } catch {
+      setPending({ ...pending, outcomeUnknown: true });
+      setError('Mất kết nối trước khi nhận xác nhận. Tồn kho có thể đã thay đổi; hãy thử lại chính thao tác này để dùng cùng mã yêu cầu.');
+      setDialogOpen(false);
+    } finally {
+      submittingRef.current = false;
+      setSubmitting(false);
     }
-    setSuccess(pending.kind === 'receipt' ? 'Đã ghi nhận phiếu nhập kho.' : 'Đã ghi nhận điều chỉnh tồn kho.');
-    setPending(null);
-    setDialogOpen(false);
-    receiptForm.reset({ quantity: '', note: '' });
-    adjustmentForm.reset({ quantityDelta: '', reason: '' });
-    await load();
-    setSubmitting(false);
   }
 
   const projectedOnHand = detail && adjustmentForm.watch('quantityDelta') && /^-?\d+$/.test(adjustmentForm.watch('quantityDelta'))
@@ -130,7 +157,7 @@ export function InventoryItemDetail({ itemId }: Readonly<{ itemId: string }>) {
       <Link href={`/inventory/${item.id}/edit`} className="inline-flex min-h-11 items-center justify-center rounded-xl border border-line bg-white px-4 text-sm font-semibold hover:bg-ice-white">Chỉnh sửa vật tư</Link>
     </div>
 
-    {error && <div role="alert" className="mt-5 rounded-xl border border-[#F0C4B7] bg-[#FFF4F0] p-4 text-sm text-[#8F3220]">{error}</div>}
+    {error && <div role="alert" className="mt-5 rounded-xl border border-[#F0C4B7] bg-[#FFF4F0] p-4 text-sm text-[#8F3220]">{error}{pending?.outcomeUnknown && <button type="button" onClick={() => setDialogOpen(true)} className="ml-2 font-semibold text-vivid-cobalt underline">Thử lại cùng yêu cầu</button>}</div>}
     {success && <div role="status" className="mt-5 rounded-xl border border-[#B8DEC3] bg-[#EFF8F1] p-4 text-sm text-[#28633B]">{success}</div>}
 
     <section className="mt-6 grid gap-3 sm:grid-cols-3" aria-label="Số lượng tồn kho">
@@ -145,9 +172,9 @@ export function InventoryItemDetail({ itemId }: Readonly<{ itemId: string }>) {
       </section>
 
       <div className="space-y-5">
-        <section className="rounded-2xl border border-line bg-white p-5 sm:p-6"><h2 className="text-lg font-semibold">Nhập kho</h2><p className="mt-1 text-xs text-muted">Số lượng nhập phải là số nguyên dương.</p><form className="mt-4 space-y-3" onSubmit={(event) => void receiptForm.handleSubmit(prepareReceipt)(event)}><div><label htmlFor="receipt-quantity" className="mb-1 block text-xs font-semibold">Số lượng</label><input id="receipt-quantity" type="number" inputMode="numeric" min="1" step="1" {...receiptForm.register('quantity')} className={inputClass} />{receiptForm.formState.errors.quantity && <p role="alert" className="mt-1 text-xs text-[#9A3412]">{receiptForm.formState.errors.quantity.message}</p>}</div><div><label htmlFor="receipt-note" className="mb-1 block text-xs font-semibold">Ghi chú (tùy chọn)</label><textarea id="receipt-note" rows={2} {...receiptForm.register('note')} className="w-full rounded-xl border border-line px-3 py-2 text-sm" />{receiptForm.formState.errors.note && <p role="alert" className="mt-1 text-xs text-[#9A3412]">{receiptForm.formState.errors.note.message}</p>}</div><button type="submit" disabled={item.status !== 'ACTIVE'} className="min-h-10 w-full rounded-xl bg-vivid-cobalt px-4 text-sm font-semibold text-white disabled:opacity-50">Xác nhận phiếu nhập</button>{item.status !== 'ACTIVE' && <p className="text-xs text-muted">Vật tư đã ngừng sử dụng nên không nhận nhập kho mới.</p>}</form></section>
+        <section className="rounded-2xl border border-line bg-white p-5 sm:p-6"><h2 className="text-lg font-semibold">Nhập kho</h2><p className="mt-1 text-xs text-muted">Số lượng nhập phải là số nguyên dương.</p><form className="mt-4 space-y-3" onSubmit={(event) => void receiptForm.handleSubmit(prepareReceipt)(event)}><div><label htmlFor="receipt-quantity" className="mb-1 block text-xs font-semibold">Số lượng</label><input id="receipt-quantity" type="number" inputMode="numeric" min="1" step="1" disabled={Boolean(pending?.outcomeUnknown || submitting)} {...receiptForm.register('quantity')} className={inputClass} />{receiptForm.formState.errors.quantity && <p role="alert" className="mt-1 text-xs text-[#9A3412]">{receiptForm.formState.errors.quantity.message}</p>}</div><div><label htmlFor="receipt-note" className="mb-1 block text-xs font-semibold">Ghi chú (tùy chọn)</label><textarea id="receipt-note" rows={2} disabled={Boolean(pending?.outcomeUnknown || submitting)} {...receiptForm.register('note')} className="w-full rounded-xl border border-line px-3 py-2 text-sm" />{receiptForm.formState.errors.note && <p role="alert" className="mt-1 text-xs text-[#9A3412]">{receiptForm.formState.errors.note.message}</p>}</div><button type="submit" disabled={item.status !== 'ACTIVE' || Boolean(pending?.outcomeUnknown || submitting)} className="min-h-10 w-full rounded-xl bg-vivid-cobalt px-4 text-sm font-semibold text-white disabled:opacity-50">Xác nhận phiếu nhập</button>{item.status !== 'ACTIVE' && <p className="text-xs text-muted">Vật tư đã ngừng sử dụng nên không nhận nhập kho mới.</p>}</form></section>
 
-        <section className="rounded-2xl border border-line bg-white p-5 sm:p-6"><h2 className="text-lg font-semibold">Điều chỉnh tồn</h2><p className="mt-1 text-xs text-muted">Tăng/giảm tồn theo kết quả kiểm kê thực tế; cần ghi lý do.</p><form className="mt-4 space-y-3" onSubmit={(event) => void adjustmentForm.handleSubmit(prepareAdjustment)(event)}><div><label htmlFor="adjustment-delta" className="mb-1 block text-xs font-semibold">Mức điều chỉnh</label><input id="adjustment-delta" type="number" inputMode="numeric" step="1" {...adjustmentForm.register('quantityDelta')} className={inputClass} placeholder="-2 hoặc 5" />{adjustmentForm.formState.errors.quantityDelta && <p role="alert" className="mt-1 text-xs text-[#9A3412]">{adjustmentForm.formState.errors.quantityDelta.message}</p>}</div><div><label htmlFor="adjustment-reason" className="mb-1 block text-xs font-semibold">Lý do bắt buộc</label><textarea id="adjustment-reason" rows={2} {...adjustmentForm.register('reason')} className="w-full rounded-xl border border-line px-3 py-2 text-sm" placeholder="Kiểm kê thực tế…" />{adjustmentForm.formState.errors.reason && <p role="alert" className="mt-1 text-xs text-[#9A3412]">{adjustmentForm.formState.errors.reason.message}</p>}</div>{projectedOnHand !== null && <p className={`rounded-lg p-3 text-xs ${projectedOnHand < item.reservedQty ? 'bg-[#FFF4F0] text-[#8F3220]' : 'bg-ice-white text-deep-ink/75'}`}>Tồn trước: <strong>{numberFormat.format(item.onHandQty)}</strong> · Tồn dự kiến: <strong>{numberFormat.format(projectedOnHand)}</strong>{projectedOnHand < item.reservedQty ? ' · Dưới số lượng đang giữ' : ''}<br /><span className="text-muted">Backend sẽ kiểm tra lại trong transaction.</span></p>}<button type="submit" className="min-h-10 w-full rounded-xl border border-line bg-white px-4 text-sm font-semibold hover:bg-ice-white">Xác nhận điều chỉnh</button></form></section>
+        <section className="rounded-2xl border border-line bg-white p-5 sm:p-6"><h2 className="text-lg font-semibold">Điều chỉnh tồn</h2><p className="mt-1 text-xs text-muted">Tăng/giảm tồn theo kết quả kiểm kê thực tế; cần ghi lý do.</p><form className="mt-4 space-y-3" onSubmit={(event) => void adjustmentForm.handleSubmit(prepareAdjustment)(event)}><div><label htmlFor="adjustment-delta" className="mb-1 block text-xs font-semibold">Mức điều chỉnh</label><input id="adjustment-delta" type="number" inputMode="numeric" step="1" disabled={Boolean(pending?.outcomeUnknown || submitting)} {...adjustmentForm.register('quantityDelta')} className={inputClass} placeholder="-2 hoặc 5" />{adjustmentForm.formState.errors.quantityDelta && <p role="alert" className="mt-1 text-xs text-[#9A3412]">{adjustmentForm.formState.errors.quantityDelta.message}</p>}</div><div><label htmlFor="adjustment-reason" className="mb-1 block text-xs font-semibold">Lý do bắt buộc</label><textarea id="adjustment-reason" rows={2} disabled={Boolean(pending?.outcomeUnknown || submitting)} {...adjustmentForm.register('reason')} className="w-full rounded-xl border border-line px-3 py-2 text-sm" placeholder="Kiểm kê thực tế…" />{adjustmentForm.formState.errors.reason && <p role="alert" className="mt-1 text-xs text-[#9A3412]">{adjustmentForm.formState.errors.reason.message}</p>}</div>{projectedOnHand !== null && <p className={`rounded-lg p-3 text-xs ${projectedOnHand < item.reservedQty ? 'bg-[#FFF4F0] text-[#8F3220]' : 'bg-ice-white text-deep-ink/75'}`}>Tồn trước: <strong>{numberFormat.format(item.onHandQty)}</strong> · Tồn dự kiến: <strong>{numberFormat.format(projectedOnHand)}</strong>{projectedOnHand < item.reservedQty ? ' · Dưới số lượng đang giữ' : ''}<br /><span className="text-muted">Backend sẽ kiểm tra lại trong transaction.</span></p>}<button type="submit" disabled={Boolean(pending?.outcomeUnknown || submitting)} className="min-h-10 w-full rounded-xl border border-line bg-white px-4 text-sm font-semibold hover:bg-ice-white disabled:opacity-50">Xác nhận điều chỉnh</button></form></section>
       </div>
     </div>
 
@@ -162,6 +189,10 @@ export function InventoryItemDetail({ itemId }: Readonly<{ itemId: string }>) {
       {movementTotal > pageSize && <footer className="flex items-center justify-between border-t border-line px-4 py-3 text-xs text-muted"><span>Trang {movementPage}/{totalPages}</span><div className="flex gap-2"><button type="button" disabled={movementPage <= 1} onClick={() => setMovementPage((value) => Math.max(1, value - 1))} className="min-h-9 rounded-lg border border-line px-3 font-semibold disabled:opacity-40">Trước</button><button type="button" disabled={movementPage >= totalPages} onClick={() => setMovementPage((value) => Math.min(totalPages, value + 1))} className="min-h-9 rounded-lg border border-line px-3 font-semibold disabled:opacity-40">Sau</button></div></footer>}
     </section>
 
-    <AlertDialog.Root open={dialogOpen} onOpenChange={setDialogOpen}><AlertDialog.Portal><AlertDialog.Overlay className="fixed inset-0 z-50 bg-deep-ink/40" /><AlertDialog.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-xl"><AlertDialog.Title className="text-lg font-semibold">Xác nhận biến động kho</AlertDialog.Title><AlertDialog.Description className="mt-2 text-sm text-deep-ink/75">{pending?.kind === 'receipt' ? `Nhập thêm ${numberFormat.format(pending.quantity)} ${item.unit} vào ${item.code}?` : pending?.kind === 'adjustment' ? `Điều chỉnh ${pending.quantityDelta > 0 ? '+' : ''}${numberFormat.format(pending.quantityDelta)} ${item.unit} cho ${item.code}. Lý do: ${pending.reason}` : 'Xác nhận thao tác kho.'} Tồn cuối cùng được kiểm tra lại trong database transaction.</AlertDialog.Description><div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><AlertDialog.Cancel asChild><button type="button" disabled={submitting} className="min-h-10 rounded-xl border border-line px-4 text-sm font-semibold">Quay lại</button></AlertDialog.Cancel><AlertDialog.Action asChild><button type="button" disabled={submitting} onClick={(event) => { event.preventDefault(); void confirmOperation(); }} className="min-h-10 rounded-xl bg-vivid-cobalt px-4 text-sm font-semibold text-white disabled:opacity-50">{submitting ? 'Đang ghi…' : 'Xác nhận'}</button></AlertDialog.Action></div></AlertDialog.Content></AlertDialog.Portal></AlertDialog.Root>
+    <AlertDialog.Root open={dialogOpen} onOpenChange={(open) => {
+      if (!open && submittingRef.current) return;
+      setDialogOpen(open);
+      if (!open && !pending?.outcomeUnknown) setPending(null);
+    }}><AlertDialog.Portal><AlertDialog.Overlay className="fixed inset-0 z-50 bg-deep-ink/40" /><AlertDialog.Content className="fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-white p-6 shadow-xl"><AlertDialog.Title className="text-lg font-semibold">Xác nhận biến động kho</AlertDialog.Title><AlertDialog.Description className="mt-2 text-sm text-deep-ink/75">{pending?.kind === 'receipt' ? `Nhập thêm ${numberFormat.format(pending.quantity)} ${item.unit} vào ${item.code}?` : pending?.kind === 'adjustment' ? `Điều chỉnh ${pending.quantityDelta > 0 ? '+' : ''}${numberFormat.format(pending.quantityDelta)} ${item.unit} cho ${item.code}. Lý do: ${pending.reason}` : 'Xác nhận thao tác kho.'} Tồn cuối cùng được kiểm tra lại trong database transaction.</AlertDialog.Description><div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><AlertDialog.Cancel asChild><button type="button" disabled={submitting} className="min-h-10 rounded-xl border border-line px-4 text-sm font-semibold">Quay lại</button></AlertDialog.Cancel><AlertDialog.Action asChild><button type="button" disabled={submitting} onClick={(event) => { event.preventDefault(); void confirmOperation(); }} className="min-h-10 rounded-xl bg-vivid-cobalt px-4 text-sm font-semibold text-white disabled:opacity-50">{submitting ? 'Đang ghi…' : 'Xác nhận'}</button></AlertDialog.Action></div></AlertDialog.Content></AlertDialog.Portal></AlertDialog.Root>
   </div>;
 }
