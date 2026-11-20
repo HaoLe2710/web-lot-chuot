@@ -44,7 +44,7 @@ function formatMetadataValue(definition: MetadataItem, value: MetadataValue | un
   if (!validValue(value)) return 'Chưa chọn';
   if (typeof value === 'boolean') return value ? 'Có' : 'Không';
   if (Array.isArray(value)) return value.join(', ');
-  if (definition.dataType === 'select') return definition.config.options?.find((option) => option.value === value)?.label ?? value;
+  if (definition.dataType === 'select') return definition.config.options?.find((option) => option.value === value)?.label ?? String(value);
   return String(value);
 }
 
