@@ -45,15 +45,15 @@ describe('Inventory Admin UI', () => {
     expect(await screen.findByText('Chưa có vật tư phù hợp')).toBeTruthy();
   });
 
-  it('does not expose a raw JSON field and requires a configured Product Type', async () => {
+  it('does not expose a raw JSON field and requires a product type before creating a stock item', async () => {
     vi.mocked(api.GET).mockResolvedValue({ data: { data: [], meta: { page: 1, pageSize: 100, total: 0, totalPages: 0 } }, response: new Response() } as never);
     render(<InventoryItemForm />);
     expect(await screen.findByLabelText('Mã phôi *')).toBeTruthy();
     expect(screen.queryByLabelText(/JSON/i)).toBeNull();
     fireEvent.change(screen.getByLabelText('Mã phôi *'), { target: { value: 'mat-ui-test' } });
     fireEvent.change(screen.getByLabelText('Tên phôi *'), { target: { value: 'UI test blank' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Tạo phôi' }));
-    expect(await screen.findByText('Chọn Product Type trước khi tạo phôi.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo mã phôi' }));
+    expect(await screen.findByText('Chọn loại sản phẩm trước khi tạo mã phôi.')).toBeTruthy();
     expect(api.POST).not.toHaveBeenCalled();
   });
 
