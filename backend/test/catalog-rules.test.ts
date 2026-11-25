@@ -9,6 +9,8 @@ import {
   validateDefaultMetadata,
   buildStockIdentity,
   deriveProductOptionConfig,
+  descriptiveProductMetadata,
+  projectProductMetadataToOwnedFields,
   validateMetadataConfig,
   validateOptionValues,
   validatePrintConfig,
@@ -108,6 +110,31 @@ describe('catalog value rules', () => {
     expectInvalid(() => validateDefaultMetadata(defaults, [definition({ ...numeric, config: { schemaVersion: 1, required: true, unit: 'mm' } }), color]));
     expectInvalid(() => validateProductMetadata({ width_mm: 12.34, color: 'black' }, validatedDefaults, definitions));
     expectInvalid(() => validateMetadataConfig('number', { schemaVersion: 1, precision: 1, step: 0.25 }));
+  });
+
+  it('keeps physical identity values out of Product-owned metadata, including legacy D+S rules', () => {
+    const design = definition({
+      id: 'pmd_design', code: 'design_finish', name: 'Finish', dataType: 'text',
+      config: { schemaVersion: 1, required: false },
+    });
+    const size = definition({
+      id: 'pmd_size', code: 'size_mm', name: 'Size', dataType: 'number',
+      config: { schemaVersion: 1, required: true, min: 1, unit: 'mm', precision: 0 },
+    });
+    const defaults = validateDefaultMetadata({
+      schemaVersion: 2,
+      attributes: [
+        { code: 'design_finish', required: false, roles: ['descriptive'] },
+        { code: 'size_mm', required: true, roles: ['descriptive', 'stock_identity'] },
+      ],
+    }, [design, size]);
+    const owned = descriptiveProductMetadata(defaults);
+
+    expect(owned.fields).toEqual(['design_finish']);
+    expect(projectProductMetadataToOwnedFields({ design_finish: 'matte', size_mm: 900, old_size: 800 }, owned))
+      .toEqual({ design_finish: 'matte' });
+    expect(validateProductMetadata({ design_finish: 'matte' }, owned, [design, size]))
+      .toEqual({ design_finish: 'matte' });
   });
 
   it('validates variant option combinations and generates order-independent keys', () => {

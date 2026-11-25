@@ -56,14 +56,38 @@ describe('Inventory receipt and adjustment requests', () => {
     vi.spyOn(globalThis.crypto, 'randomUUID').mockReturnValue(operationKey);
   });
 
+  it('renders the piece unit as Vietnamese in details and receipt dialog', async () => {
+    render(<InventoryItemDetail itemId={item.id} />);
+
+    await screen.findByText('Đơn vị');
+    expect(screen.getByText('Đơn vị').parentElement?.textContent).toContain('cái');
+    expect(screen.queryByText('piece', { exact: true })).toBeNull();
+
+    fireEvent.click(await screen.findByRole('button', { name: /Nhập kho/ }));
+    expect((await screen.findAllByText(/tồn hiện tại 100 cái/)).length).toBeGreaterThan(0);
+  });
+
+  it('puts stock operations ahead of the secondary edit action', async () => {
+    render(<InventoryItemDetail itemId={item.id} />);
+    await screen.findByText('Đơn vị');
+
+    const receipt = screen.getByRole('button', { name: 'Nhập kho' });
+    const adjustment = screen.getByRole('button', { name: 'Điều chỉnh tồn' });
+    const edit = screen.getByRole('link', { name: 'Chỉnh sửa vật tư' });
+    expect(receipt.compareDocumentPosition(adjustment) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(adjustment.compareDocumentPosition(edit) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    expect(receipt.className).toContain('bg-vivid-cobalt');
+  });
+
   it('sends the receipt payload and retries an uncertain request with the same key and payload', async () => {
     apiMock.POST.mockRejectedValueOnce(new TypeError('simulated network interruption'));
     apiMock.POST.mockResolvedValueOnce(successfulMutation);
     render(<InventoryItemDetail itemId={item.id} />);
 
-    fireEvent.change(await screen.findByLabelText('Số lượng'), { target: { value: '100' } });
-    fireEvent.change(screen.getByLabelText('Ghi chú (tùy chọn)'), { target: { value: 'Initial receipt' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận phiếu nhập' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Nhập kho/ }));
+    fireEvent.change(await screen.findByLabelText('Số lượng nhập *'), { target: { value: '100' } });
+    fireEvent.change(screen.getByLabelText('Ghi chú'), { target: { value: 'Initial receipt' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận' }));
 
     expect((await screen.findByRole('alert')).textContent).toMatch(/Mất kết nối trước khi nhận xác nhận/);
@@ -88,9 +112,10 @@ describe('Inventory receipt and adjustment requests', () => {
     apiMock.POST.mockResolvedValueOnce(successfulMutation);
     render(<InventoryItemDetail itemId={item.id} />);
 
-    fireEvent.change(await screen.findByLabelText('Mức điều chỉnh'), { target: { value: '-5' } });
-    fireEvent.change(screen.getByLabelText('Lý do bắt buộc'), { target: { value: 'Cycle count' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận điều chỉnh' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Điều chỉnh tồn/ }));
+    fireEvent.change(await screen.findByLabelText('Mức điều chỉnh *'), { target: { value: '-5' } });
+    fireEvent.change(screen.getByLabelText('Lý do *'), { target: { value: 'Cycle count' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận' }));
 
     await waitFor(() => expect(apiMock.POST).toHaveBeenCalledTimes(1));
@@ -106,8 +131,9 @@ describe('Inventory receipt and adjustment requests', () => {
     apiMock.POST.mockImplementationOnce(() => new Promise((resolve) => { resolveMutation = resolve; }));
     render(<InventoryItemDetail itemId={item.id} />);
 
-    fireEvent.change(await screen.findByLabelText('Số lượng'), { target: { value: '1' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Xác nhận phiếu nhập' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Nhập kho/ }));
+    fireEvent.change(await screen.findByLabelText('Số lượng nhập *'), { target: { value: '1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục' }));
     const confirm = await screen.findByRole('button', { name: 'Xác nhận' });
     fireEvent.click(confirm);
     fireEvent.click(confirm);

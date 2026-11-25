@@ -10,7 +10,7 @@ import type {
 } from '../../core/repositories/catalog-store.js';
 import { DomainError } from '../../core/shared/domain-error.js';
 import type { ProductAggregateSave, ProductInput, ProductPatch, VariantInput, VariantPatch } from './contracts.js';
-import { buildStockIdentity, deriveCustomerOptionValues, deriveProductOptionConfig, descriptiveProductMetadata, normalizeDefaultMetadata, normalizeOptionConfig, normalizeVndPrice, notFound, serializeDefaultMetadata, validateMetadataConfig, validateProductMetadata, validatePrintConfig, validateSlug, validateOptionValues } from './rules.js';
+import { buildStockIdentity, deriveCustomerOptionValues, deriveProductOptionConfig, descriptiveProductMetadata, normalizeDefaultMetadata, normalizeOptionConfig, normalizeVndPrice, notFound, projectProductMetadataToOwnedFields, serializeDefaultMetadata, validateMetadataConfig, validateProductMetadata, validatePrintConfig, validateSlug, validateOptionValues } from './rules.js';
 
 function cleanName(value: string, label: string): string {
   const normalized = value.trim();
@@ -48,9 +48,28 @@ async function getProductContext(store: CatalogStore, productTypeId: string, met
   const defaults = normalizeDefaultMetadata(productType.defaultMetadata);
   const definitions = await store.getMetadataByCodes(defaults.fields);
   const productMetadataRules = defaults.schemaVersion === 2 ? descriptiveProductMetadata(defaults) : defaults;
-  const values = validateProductMetadata(metadata, productMetadataRules, definitions);
+  const values = validateProductMetadata(projectProductMetadataToOwnedFields(metadata, productMetadataRules), productMetadataRules, definitions);
   const options = defaults.schemaVersion === 2 ? { schemaVersion: 1 as const, options: [] } : normalizeOptionConfig(optionConfig);
   return { productType, defaults, definitions, values, options };
+}
+
+function productOwnedMetadataRules(defaults: ReturnType<typeof normalizeDefaultMetadata>) {
+  return defaults.schemaVersion === 2 ? descriptiveProductMetadata(defaults) : defaults;
+}
+
+function rejectNewUnownedMetadata(values: JsonObject, defaults: ReturnType<typeof normalizeDefaultMetadata>, legacyValues: JsonObject = {}) {
+  const owned = new Set(productOwnedMetadataRules(defaults).fields);
+  for (const [code, value] of Object.entries(values)) {
+    if (!owned.has(code) && (!Object.hasOwn(legacyValues, code) || !sameRecord(value as JsonObject, legacyValues[code] as JsonObject))) {
+      throw new DomainError(400, 'PRODUCT_METADATA_NOT_OWNED', 'Bad Request', `Metadata “${code}” comes from the selected physical blank and cannot be entered on the product.`);
+    }
+  }
+}
+
+function storedProductMetadata(current: JsonObject, values: JsonObject, defaults: ReturnType<typeof normalizeDefaultMetadata>): JsonObject {
+  const owned = new Set(productOwnedMetadataRules(defaults).fields);
+  const preservedLegacy = Object.fromEntries(Object.entries(current).filter(([code]) => !owned.has(code)));
+  return { ...preservedLegacy, ...values };
 }
 
 function checkedVariant(optionConfig: JsonObject, input: VariantInput) {
@@ -71,7 +90,7 @@ function checkedVariant(optionConfig: JsonObject, input: VariantInput) {
   } as const;
 }
 
-function sameRecord(left: JsonObject, right: JsonObject): boolean {
+function sameRecord(left: unknown, right: unknown): boolean {
   return stableJson(left) === stableJson(right);
 }
 
@@ -277,6 +296,7 @@ export class ProductCatalogService {
     const categoryAssignments = assignments(input.categories ?? []);
     return this.store.transaction(async (store) => {
       const context = await getProductContext(store, input.productTypeId, metadata, optionConfig);
+      rejectNewUnownedMetadata(metadata, context.defaults);
       if (!context.productType.isActive) {
         throw new DomainError(409, 'INACTIVE_PRODUCT_TYPE', 'Conflict', 'New products must use an active product type.');
       }
@@ -319,6 +339,8 @@ export class ProductCatalogService {
       const metadata = (input.metadata ?? current.metadata) as JsonObject;
       const optionConfig = (input.optionConfig ?? current.optionConfig) as JsonObject;
       const context = await getProductContext(store, productTypeId, metadata, optionConfig);
+      rejectNewUnownedMetadata(metadata, context.defaults, current.metadata);
+      const metadataToStore = storedProductMetadata(current.metadata, context.values, context.defaults);
       if (input.productTypeId !== undefined && !context.productType.isActive) {
         throw new DomainError(409, 'INACTIVE_PRODUCT_TYPE', 'Conflict', 'Products cannot be moved to an inactive product type.');
       }
@@ -348,7 +370,7 @@ export class ProductCatalogService {
       const options = context.defaults.schemaVersion === 2 ? typedProductOptionConfig(context, normalizedExisting) : context.options;
       const patch: Parameters<CatalogStore['updateProduct']>[1] = {
         productTypeId,
-        metadata: context.values,
+        metadata: metadataToStore,
         optionConfig: options as unknown as JsonObject,
       };
       if (input.name !== undefined) patch.name = cleanName(input.name, 'Product name');
@@ -374,6 +396,8 @@ export class ProductCatalogService {
       const productTypeId = input.productTypeId;
       const metadata = (input.metadata ?? current.metadata) as JsonObject;
       const context = await getProductContext(store, productTypeId, metadata, current.optionConfig);
+      rejectNewUnownedMetadata(metadata, context.defaults, current.metadata);
+      const metadataToStore = storedProductMetadata(current.metadata, context.values, context.defaults);
       if (productTypeId !== current.productTypeId && !context.productType.isActive) {
         throw new DomainError(409, 'INACTIVE_PRODUCT_TYPE', 'Conflict', 'Products cannot be moved to an inactive product type.');
       }
@@ -426,7 +450,7 @@ export class ProductCatalogService {
         const categoriesMatch = currentBundle && stableJson(currentBundle.categories.map(({ id: categoryId, isPrimary }) => ({ categoryId, isPrimary })).sort((a, b) => a.categoryId.localeCompare(b.categoryId))) ===
           stableJson(categoryAssignments.slice().sort((a, b) => a.categoryId.localeCompare(b.categoryId)));
         const productMatches = current.productTypeId === productTypeId && current.name === name && current.slug === slug && current.description === description &&
-          stableJson(current.metadata) === stableJson(context.values) && current.baseArtworkMediaId === baseArtworkMediaId;
+          stableJson(current.metadata) === stableJson(metadataToStore) && current.baseArtworkMediaId === baseArtworkMediaId;
         const variantsMatch = currentBundle && currentBundle.variants.length === prepared.length && prepared.every(({ value, existing: matched }) => {
           const item = matched ?? currentBundle.variants.find((variant) => variant.sku.toUpperCase() === value.sku.toUpperCase());
           return item !== undefined && item.sku === value.sku && item.optionValues && stableJson(item.optionValues) === stableJson(value.optionValues) &&
@@ -443,7 +467,7 @@ export class ProductCatalogService {
         name,
         slug,
         description,
-        metadata: context.values,
+        metadata: metadataToStore,
         optionConfig: productOptions as unknown as JsonObject,
         baseArtworkMediaId,
       });
@@ -648,7 +672,7 @@ export class ProductCatalogService {
     const typeDefaults = normalizeDefaultMetadata(bundle.productType.defaultMetadata);
     const defaults = typeDefaults.schemaVersion === 2 ? descriptiveProductMetadata(typeDefaults) : typeDefaults;
     const definitions = await this.store.getMetadataByCodes(typeDefaults.fields);
-    const values = validateProductMetadata(bundle.product.metadata, defaults, definitions);
+    const values = validateProductMetadata(projectProductMetadataToOwnedFields(bundle.product.metadata, defaults), defaults, definitions);
     const metadata = defaults.fields.flatMap((code) => {
       const value = values[code];
       const definition = definitions.find((entry) => entry.code === code);
@@ -720,7 +744,7 @@ export class ProductCatalogService {
         const normalized = normalizeDefaultMetadata(productTypeRow.defaultMetadata);
         const defaults = normalized.schemaVersion === 2 ? descriptiveProductMetadata(normalized) : normalized;
         const definitions = await store.getMetadataByCodes(defaults.fields);
-        validateProductMetadata(product.metadata, defaults, definitions);
+        validateProductMetadata(projectProductMetadataToOwnedFields(product.metadata, defaults), defaults, definitions);
       }
     } catch (error) {
       if (error instanceof DomainError) violations.push(error.message);

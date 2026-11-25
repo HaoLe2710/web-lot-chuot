@@ -1,16 +1,24 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
+import { BarChart3, Boxes, LogOut, Menu, Package, Shapes, Tags, X } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { api } from '@/lib/api';
 
-const navigationGroups = [
-  { title: 'Tổng quan', items: [{ href: '/', label: 'Bảng điều khiển', icon: '◫' }] },
-  { title: 'Sản phẩm', items: [{ href: '/products', label: 'Sản phẩm', icon: '▧' }, { href: '/categories', label: 'Danh mục', icon: '⌘' }] },
-  { title: 'Cấu hình sản phẩm', items: [{ href: '/product-types', label: 'Loại sản phẩm', icon: '◈' }, { href: '/metadata', label: 'Thư viện thuộc tính', icon: '≋' }] },
-  { title: 'Kho hàng', items: [{ href: '/inventory', label: 'Phôi và tồn kho', icon: '▤' }] },
+const navigationGroups: Array<{ title: string; items: Array<{ href: string; label: string; icon: LucideIcon }> }> = [
+  { title: 'Tổng quan', items: [{ href: '/', label: 'Bảng điều khiển', icon: BarChart3 }] },
+  { title: 'Sản phẩm', items: [{ href: '/products', label: 'Sản phẩm', icon: Package }, { href: '/categories', label: 'Danh mục', icon: Tags }] },
+  { title: 'Cấu hình', items: [{ href: '/product-types', label: 'Loại sản phẩm', icon: Shapes }, { href: '/metadata', label: 'Thuộc tính', icon: Boxes }] },
+  { title: 'Kho hàng', items: [{ href: '/inventory', label: 'Phôi và tồn kho', icon: Boxes }] },
 ];
 const navigation = navigationGroups.flatMap((group) => group.items);
+
+function itemIsActive(pathname: string, href: string): boolean {
+  if (href === '/') return pathname === '/';
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
 
 export function AdminShell({ children }: Readonly<{ children: React.ReactNode }>) {
   const pathname = usePathname();
@@ -18,6 +26,7 @@ export function AdminShell({ children }: Readonly<{ children: React.ReactNode }>
   const [userName, setUserName] = useState('');
   const [state, setState] = useState<'checking' | 'ready' | 'error'>('checking');
   const [error, setError] = useState('');
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   async function checkSession() {
     setState('checking');
@@ -27,7 +36,7 @@ export function AdminShell({ children }: Readonly<{ children: React.ReactNode }>
       return;
     }
     if (result.error || !result.data) {
-      setError('Không thể xác minh phiên quản trị. Hãy thử lại.');
+      setError('Không thể xác minh phiên quản trị.');
       setState('error');
       return;
     }
@@ -35,10 +44,8 @@ export function AdminShell({ children }: Readonly<{ children: React.ReactNode }>
     setState('ready');
   }
 
-  useEffect(() => {
-    void checkSession();
-    // The protected shell validates the HttpOnly session through the same-origin BFF.
-  }, []);
+  useEffect(() => { void checkSession(); }, []);
+  useEffect(() => { setMobileOpen(false); }, [pathname]);
 
   async function signOut() {
     await fetch('/api/v1/admin/auth/logout', {
@@ -51,43 +58,42 @@ export function AdminShell({ children }: Readonly<{ children: React.ReactNode }>
     router.refresh();
   }
 
-  if (state === 'checking') {
-    return <main className="grid min-h-screen place-items-center bg-ice-white p-6"><p role="status" className="text-sm text-muted">Đang xác minh quyền quản trị…</p></main>;
-  }
-  if (state === 'error') {
-    return <main className="grid min-h-screen place-items-center bg-ice-white p-6"><section className="w-full max-w-md rounded-3xl border border-line bg-white p-7"><h1 className="text-xl font-semibold">Không thể tải khu vực quản trị</h1><p className="mt-2 text-sm text-muted">{error}</p><button className="mt-5 min-h-11 rounded-xl bg-vivid-cobalt px-4 text-sm font-semibold text-white" onClick={() => void checkSession()}>Thử lại</button><a className="ml-4 text-sm font-medium text-vivid-cobalt" href="/login">Đăng nhập</a></section></main>;
-  }
+  if (state === 'checking') return <main className="grid min-h-screen place-items-center bg-page p-6"><p role="status" className="text-sm text-muted">Đang xác minh quyền quản trị…</p></main>;
+  if (state === 'error') return <main className="grid min-h-screen place-items-center bg-page p-6"><section className="w-full max-w-md border border-line bg-white p-6"><h1 className="text-xl font-semibold">Không thể tải khu vực quản trị</h1><p role="alert" className="mt-2 text-sm text-muted">{error}</p><button className="mt-5 min-h-11 bg-vivid-cobalt px-4 text-sm font-semibold text-white" onClick={() => void checkSession()}>Thử lại</button><Link className="ml-4 text-sm font-semibold text-vivid-cobalt" href="/login">Đăng nhập</Link></section></main>;
 
-  return (
-    <div className="min-h-screen bg-ice-white text-deep-ink lg:grid lg:grid-cols-[15.5rem_minmax(0,1fr)]">
-      <aside className="border-b border-line bg-white px-4 py-4 lg:sticky lg:top-0 lg:h-screen lg:border-b-0 lg:border-r lg:px-5 lg:py-7">
-        <a href="/" className="flex items-center gap-3 px-2 font-semibold tracking-tight">
-          <span className="grid h-10 w-10 place-items-center rounded-2xl bg-vivid-cobalt text-lg font-bold text-white">P</span>
-          <span>Studio quản trị</span>
-        </a>
-        <nav aria-label="Điều hướng quản trị" className="mt-7 space-y-5">
-          {navigationGroups.map((group) => <section key={group.title} aria-label={group.title}>
-            <h2 className="px-3 text-[10px] font-bold uppercase tracking-[0.14em] text-muted">{group.title}</h2>
-            <ul className="mt-2 grid grid-cols-2 gap-1 sm:grid-cols-3 lg:grid-cols-1">
-              {group.items.map((item) => {
-                const active = item.href === '/' ? pathname === '/' : pathname.startsWith(item.href);
-                return <li key={item.href}><a href={item.href} aria-current={active ? 'page' : undefined} className={`flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-vivid-cobalt ${active ? 'bg-[#EAF0FF] text-vivid-cobalt' : 'text-deep-ink/75 hover:bg-ice-white hover:text-deep-ink'}`}><span aria-hidden="true" className="w-4 text-center text-base">{item.icon}</span>{item.label}</a></li>;
-              })}
-            </ul>
-          </section>)}
-        </nav>
-        <div className="mt-7 hidden rounded-2xl bg-sunny-yellow/60 p-4 text-xs leading-5 text-deep-ink lg:block">
-          <p className="font-semibold">Studio POD</p>
-          <p className="mt-1">Quản lý danh mục và sản phẩm qua API đã xác thực.</p>
+  const current = navigation.find((item) => itemIsActive(pathname, item.href));
+  const navContent = <nav aria-label="Điều hướng quản trị" className="space-y-6">
+    {navigationGroups.map((group) => <section key={group.title}>
+      <h2 className="px-3 text-xs font-medium text-muted">{group.title}</h2>
+      <ul className="mt-2 space-y-1">
+        {group.items.map(({ href, label, icon: Icon }) => {
+          const active = itemIsActive(pathname, href);
+          return <li key={href}><Link href={href} aria-current={active ? 'page' : undefined} className={`flex min-h-11 items-center gap-3 px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-vivid-cobalt active:opacity-90 ${active ? 'bg-ice-white text-vivid-cobalt' : 'text-deep-ink/75 hover:bg-ice-white hover:text-deep-ink'}`}><Icon aria-hidden="true" className="h-4 w-4 shrink-0" strokeWidth={1.8} /><span>{label}</span></Link></li>;
+        })}
+      </ul>
+    </section>)}
+  </nav>;
+
+  return <div className="min-h-screen bg-page text-deep-ink lg:grid lg:grid-cols-[14.5rem_minmax(0,1fr)]">
+    <a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:bg-white focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-vivid-cobalt">Bỏ qua điều hướng</a>
+    <aside className="hidden border-r border-line bg-white px-3 py-5 lg:sticky lg:top-0 lg:block lg:h-screen lg:overflow-y-auto">
+      <Link href="/" className="mb-8 flex h-10 items-center gap-3 px-3 font-semibold tracking-tight"><span className="grid h-8 w-8 place-items-center bg-vivid-cobalt text-sm font-bold text-white">P</span><span>POD Commerce</span></Link>
+      {navContent}
+    </aside>
+    <div className="min-w-0">
+      <header className="sticky top-0 z-30 flex min-h-14 items-center justify-between gap-3 border-b border-line bg-white px-4 sm:px-6 lg:px-8">
+        <div className="flex min-w-0 items-center gap-3">
+          <button type="button" aria-label={mobileOpen ? 'Đóng điều hướng' : 'Mở điều hướng'} aria-expanded={mobileOpen} onClick={() => setMobileOpen((open) => !open)} className="grid h-10 w-10 shrink-0 place-items-center border border-line lg:hidden">{mobileOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}</button>
+          <Link href="/" className="grid h-8 w-8 shrink-0 place-items-center bg-vivid-cobalt text-sm font-bold text-white lg:hidden">P</Link>
+          <div className="min-w-0">
+            <p className="truncate text-sm font-semibold">{current?.label ?? 'Quản trị'}</p>
+            {pathname !== '/' && <p className="truncate text-xs text-muted">POD Commerce / {current?.label ?? 'Quản trị'}</p>}
+          </div>
         </div>
-      </aside>
-      <div className="min-w-0">
-        <header className="flex min-h-16 items-center justify-between gap-3 border-b border-line bg-white/90 px-4 sm:px-7 lg:px-10">
-          <div><p className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted">Không gian làm việc</p><p className="mt-0.5 text-sm font-semibold">{navigation.find((item) => item.href === '/' ? pathname === '/' : pathname.startsWith(item.href))?.label ?? 'Danh mục'}</p></div>
-          <div className="flex items-center gap-3"><span className="hidden max-w-52 truncate text-xs text-muted sm:inline">{userName}</span><button onClick={() => void signOut()} className="min-h-10 rounded-xl border border-line bg-white px-3 text-xs font-semibold hover:bg-ice-white">Đăng xuất</button></div>
-        </header>
-        <main className="min-w-0 px-4 py-6 sm:px-7 lg:px-10 lg:py-9">{children}</main>
-      </div>
+        <div className="flex shrink-0 items-center gap-2 sm:gap-4"><span className="hidden max-w-56 truncate text-xs text-muted sm:block">{userName}</span><button type="button" onClick={() => void signOut()} className="inline-flex min-h-10 items-center gap-2 border border-line px-3 text-xs font-semibold hover:bg-ice-white"><LogOut aria-hidden="true" className="h-4 w-4" /><span>Đăng xuất</span></button></div>
+      </header>
+      {mobileOpen && <div className="border-b border-line bg-white px-3 py-4 lg:hidden">{navContent}</div>}
+      <main id="main-content" className="min-w-0 px-4 py-5 sm:px-6 lg:px-8 lg:py-7">{children}</main>
     </div>
-  );
+  </div>;
 }

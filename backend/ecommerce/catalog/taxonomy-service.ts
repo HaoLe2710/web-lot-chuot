@@ -6,6 +6,7 @@ import {
   conflict,
   descriptiveProductMetadata,
   normalizeDefaultMetadata,
+  projectProductMetadataToOwnedFields,
   serializeDefaultMetadata,
   notFound,
   validateCode,
@@ -131,7 +132,7 @@ export class TaxonomyService {
       for (const product of products) {
         try {
           const productDefaults = defaults.schemaVersion === 2 ? descriptiveProductMetadata(defaults) : defaults;
-          validateProductMetadata(product.metadata, productDefaults, definitions);
+          validateProductMetadata(projectProductMetadataToOwnedFields(product.metadata, productDefaults), productDefaults, definitions);
           if (defaults.schemaVersion === 2) {
             for (const variant of await this.store.listVariants(product.id)) {
               if (!variant.inventoryItemId) conflict('PRODUCT_TYPE_VARIANT_IN_USE', 'A V2 product variant must stay linked to an inventory item.');
@@ -239,9 +240,10 @@ export class TaxonomyService {
       if (!defaults.fields.includes(code)) continue;
       const definitions = await this.store.getMetadataByCodes(defaults.fields);
       const changed = definitions.map((definition) => definition.code === code ? { ...definition, dataType, config } : definition);
+      const productDefaults = defaults.schemaVersion === 2 ? descriptiveProductMetadata(defaults) : defaults;
       for (const product of await this.store.productsForType(productType.id)) {
         try {
-          validateProductMetadata(product.metadata, defaults, changed);
+          validateProductMetadata(projectProductMetadataToOwnedFields(product.metadata, productDefaults), productDefaults, changed);
         } catch {
           conflict('The metadata change would make an existing product invalid.', 'METADATA_IN_USE');
         }

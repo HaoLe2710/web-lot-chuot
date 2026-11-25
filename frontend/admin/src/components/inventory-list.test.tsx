@@ -25,12 +25,12 @@ describe('Inventory Admin UI', () => {
     vi.mocked(api.GET).mockResolvedValue({ data: { data: [row], meta: { page: 1, pageSize: 25, total: 1, totalPages: 1 } }, response: new Response() } as never);
     render(<InventoryList />);
     expect(screen.getByRole('status').textContent).toContain('Đang tải kho hàng');
-    expect(await screen.findByText('MAT-TEST')).toBeTruthy();
-    expect(screen.getByText('100 piece')).toBeTruthy();
+    expect(await screen.findAllByText('MAT-TEST')).toHaveLength(2);
+    expect(screen.getAllByText('100 cái')).toHaveLength(2);
     expect(screen.getByText('80', { selector: 'td' })).toBeTruthy();
-    fireEvent.change(screen.getByLabelText('Tìm mã hoặc tên'), { target: { value: 'mat-test' } });
+    fireEvent.change(screen.getByLabelText('Tìm phôi'), { target: { value: 'mat-test' } });
     fireEvent.click(screen.getByRole('button', { name: 'Tìm kiếm' }));
-    await waitFor(() => expect(api.GET).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(api.GET).toHaveBeenCalledWith('/api/v1/admin/inventory/items', expect.objectContaining({ params: { query: expect.objectContaining({ search: 'mat-test' }) } })));
   });
 
   it('shows a useful API failure instead of a blank list', async () => {
@@ -42,7 +42,7 @@ describe('Inventory Admin UI', () => {
   it('shows an empty state when no inventory rows match', async () => {
     vi.mocked(api.GET).mockResolvedValue({ data: { data: [], meta: { page: 1, pageSize: 25, total: 0, totalPages: 0 } }, response: new Response() } as never);
     render(<InventoryList />);
-    expect(await screen.findByText('Chưa có vật tư phù hợp')).toBeTruthy();
+    expect(await screen.findByText('Chưa có phôi phù hợp')).toBeTruthy();
   });
 
   it('does not expose a raw JSON field and requires a product type before creating a stock item', async () => {
@@ -52,7 +52,7 @@ describe('Inventory Admin UI', () => {
     expect(screen.queryByLabelText(/JSON/i)).toBeNull();
     fireEvent.change(screen.getByLabelText('Mã phôi *'), { target: { value: 'mat-ui-test' } });
     fireEvent.change(screen.getByLabelText('Tên phôi *'), { target: { value: 'UI test blank' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Tạo mã phôi' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tạo phôi' }));
     expect(await screen.findByText('Chọn loại sản phẩm trước khi tạo mã phôi.')).toBeTruthy();
     expect(api.POST).not.toHaveBeenCalled();
   });
@@ -61,7 +61,7 @@ describe('Inventory Admin UI', () => {
     const onChange = vi.fn();
     vi.mocked(api.GET).mockResolvedValueOnce({ data: { data: { item: row, variants: [] } }, response: new Response() } as never);
     render(<VariantInventorySelector value={row.id} productTypeId={null} attributes={[]} selectedItem={row} label="Phôi liên kết Variant 1" onChange={onChange} />);
-    expect(await screen.findByText(/Còn 80 piece khả dụng/)).toBeTruthy();
+    expect(await screen.findByText(/Còn 80 cái khả dụng/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Bỏ chọn' }));
     expect(onChange).toHaveBeenCalledWith(null);
   });

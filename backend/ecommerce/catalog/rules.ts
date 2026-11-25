@@ -268,8 +268,18 @@ export function validateDefaultMetadata(value: JsonValue, metadata: ProductMetad
 }
 
 export function descriptiveProductMetadata(value: DefaultMetadataConfig): DefaultMetadataConfig {
-  const attributes = value.attributes.filter(({ roles }) => roles.includes('descriptive'));
+  // Physical identity belongs to Inventory even when an older Product Type also
+  // marked the field as descriptive. Keep that legacy role in the stored Type
+  // configuration, but do not treat it as a Product-owned value.
+  const attributes = value.attributes.filter(({ roles }) =>
+    roles.includes('descriptive') && !roles.includes('stock_identity'),
+  );
   return { schemaVersion: value.schemaVersion, fields: attributes.map(({ code }) => code), attributes };
+}
+
+export function projectProductMetadataToOwnedFields(values: JsonObject, defaults: DefaultMetadataConfig): JsonObject {
+  const owned = new Set(defaults.fields);
+  return Object.fromEntries(Object.entries(values).filter(([code]) => owned.has(code)));
 }
 
 export function validateProductMetadata(

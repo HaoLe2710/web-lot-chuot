@@ -1,3 +1,6 @@
+/* Hallmark · v2.0.0 · shape: app screen · redesign: full · palette: Bright & Bold (pinned by AGENTS.md) · surface: absolute · posture: restrained · job: run catalog and inventory tasks · nav: task-focused admin rail · footer: application shell */
+/* Hallmark · pre-emit critique: P4 H4 E4 S4 R4 V3 · weakest: V; the admin rail remains familiar, while taxonomy, stock and product editing now have distinct work surfaces */
+/* Hallmark · waive 7b · surface: absolute; contrast gates 40 and 41 pass · AGENTS.md mandates Bright White #FFFFFF as the brand paper */
 :root {
   color-scheme: light;
   --brand-bright-white: #ffffff;
@@ -10,9 +13,33 @@
   --surface-page: var(--brand-bright-white);
   --surface-subtle: var(--brand-ice-white);
   --text-primary: var(--brand-deep-ink);
-  --text-muted: color-mix(in srgb, var(--brand-deep-ink) 62%, white);
+  --text-muted: color-mix(in srgb, var(--brand-deep-ink) 65%, white);
   --border-subtle: color-mix(in srgb, var(--brand-deep-ink) 13%, white);
   --action-primary: var(--brand-vivid-cobalt);
+  --status-danger: #b42318;
+  --status-danger-strong: #8f3220;
+  --status-danger-secondary: #9a3412;
+  --status-danger-action: #a23d2a;
+  --status-danger-soft: #fff4f0;
+  --status-danger-tint: #fff0eb;
+  --status-danger-line: #f0c4b7;
+  --status-success: #28633b;
+  --status-success-strong: #287847;
+  --status-success-action: #17643a;
+  --status-success-soft: #eaf7ee;
+  --status-success-tint: #eff8f1;
+  --status-success-pale: #e4f5eb;
+  --status-success-line: #b8dec3;
+  --status-warning: #7a5700;
+  --status-warning-strong: #715616;
+  --status-warning-muted: #8f5a00;
+  --status-warning-soft: #fff8e5;
+  --status-warning-tint: #fff4d6;
+  --status-warning-line: #e9b44c;
+  --status-warning-strong-line: #d29a18;
+  --status-neutral-soft: #f0f1f4;
+  --status-neutral-muted: #626b7a;
+  --surface-cobalt-soft: #eaf0ff;
   --focus-ring: var(--brand-vivid-cobalt);
   --font-body: "Be Vietnam Pro", Inter, ui-sans-serif, system-ui, sans-serif;
 }
@@ -28,6 +55,30 @@
   --color-subtle: var(--surface-subtle);
   --color-muted: var(--text-muted);
   --color-line: var(--border-subtle);
+  --color-danger: var(--status-danger);
+  --color-danger-strong: var(--status-danger-strong);
+  --color-danger-secondary: var(--status-danger-secondary);
+  --color-danger-action: var(--status-danger-action);
+  --color-danger-soft: var(--status-danger-soft);
+  --color-danger-tint: var(--status-danger-tint);
+  --color-danger-line: var(--status-danger-line);
+  --color-success: var(--status-success);
+  --color-success-strong: var(--status-success-strong);
+  --color-success-action: var(--status-success-action);
+  --color-success-soft: var(--status-success-soft);
+  --color-success-tint: var(--status-success-tint);
+  --color-success-pale: var(--status-success-pale);
+  --color-success-line: var(--status-success-line);
+  --color-warning: var(--status-warning);
+  --color-warning-strong: var(--status-warning-strong);
+  --color-warning-muted: var(--status-warning-muted);
+  --color-warning-soft: var(--status-warning-soft);
+  --color-warning-tint: var(--status-warning-tint);
+  --color-warning-line: var(--status-warning-line);
+  --color-warning-strong-line: var(--status-warning-strong-line);
+  --color-neutral-soft: var(--status-neutral-soft);
+  --color-neutral-muted: var(--status-neutral-muted);
+  --color-cobalt-soft: var(--surface-cobalt-soft);
   --font-sans: var(--font-body);
 }
 
@@ -57,6 +108,11 @@ body {
 :focus-visible {
   outline: 3px solid var(--focus-ring);
   outline-offset: 3px;
+}
+
+a[href]:active,
+button:not(:disabled):active {
+  opacity: 0.88;
 }
 
 @media (prefers-reduced-motion: reduce) {
