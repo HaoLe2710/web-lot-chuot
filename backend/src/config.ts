@@ -9,6 +9,13 @@ export interface CloudinaryConfig {
   apiSecret: string;
 }
 
+export interface CommercePolicyConfig {
+  codEnabled: boolean;
+  flatShippingFeeVnd: string | null;
+  taxAmountVnd: string | null;
+  cancellationEnabled: boolean;
+}
+
 export interface AppConfig {
   nodeEnv: NodeEnvironment;
   host: string;
@@ -25,6 +32,7 @@ export interface AppConfig {
   productMediaMaxPerProduct: number;
   productMediaNamespace: string;
   mediaPathConfiguration: MediaPathConfiguration;
+  commercePolicy: CommercePolicyConfig;
   authJwtSecret?: string;
   cloudinary?: CloudinaryConfig;
 }
@@ -47,7 +55,10 @@ export type AppConfigurationErrorCode =
   | 'PRODUCT_MEDIA_MAX_PER_PRODUCT_INVALID'
   | 'PRODUCT_MEDIA_NAMESPACE_INVALID'
   | 'PRODUCT_MEDIA_NAMESPACE_REQUIRED'
-  | 'MEDIA_PATH_CONFIG_INVALID';
+  | 'MEDIA_PATH_CONFIG_INVALID'
+  | 'CHECKOUT_BOOLEAN_INVALID'
+  | 'CHECKOUT_VND_AMOUNT_INVALID'
+  | 'CHECKOUT_CONFIGURATION_INCOMPLETE';
 
 export class AppConfigurationError extends Error {
   constructor(
@@ -217,6 +228,37 @@ function readCloudinary(env: NodeJS.ProcessEnv): CloudinaryConfig | undefined {
   return { cloudName, apiKey, apiSecret };
 }
 
+function readBoolean(env: NodeJS.ProcessEnv, name: string): boolean {
+  const value = env[name]?.trim().toLowerCase();
+  if (!value) return false;
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  throw new AppConfigurationError('CHECKOUT_BOOLEAN_INVALID', `${name} must be true or false.`);
+}
+
+function readVndAmount(env: NodeJS.ProcessEnv, name: string): string | null {
+  const value = env[name]?.trim();
+  if (!value) return null;
+  if (!/^(?:0|[1-9]\d{0,15})$/.test(value)) {
+    throw new AppConfigurationError('CHECKOUT_VND_AMOUNT_INVALID', `${name} must be a non-negative whole VND amount.`);
+  }
+  return `${value}.00`;
+}
+
+function readCommercePolicy(env: NodeJS.ProcessEnv): CommercePolicyConfig {
+  const codEnabled = readBoolean(env, 'CHECKOUT_COD_ENABLED');
+  const flatShippingFeeVnd = readVndAmount(env, 'CHECKOUT_FLAT_SHIPPING_FEE_VND');
+  const taxAmountVnd = readVndAmount(env, 'CHECKOUT_TAX_AMOUNT_VND');
+  const cancellationEnabled = readBoolean(env, 'ORDER_CANCELLATION_ENABLED');
+  if (codEnabled && (flatShippingFeeVnd === null || taxAmountVnd === null)) {
+    throw new AppConfigurationError(
+      'CHECKOUT_CONFIGURATION_INCOMPLETE',
+      'Enabling COD checkout requires explicit flat shipping and tax amounts, including an explicit 0 when that is the approved amount.',
+    );
+  }
+  return { codEnabled, flatShippingFeeVnd, taxAmountVnd, cancellationEnabled };
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const mediaPathConfiguration = readMediaPathConfiguration();
   const nodeEnv = env.NODE_ENV ?? 'development';
@@ -249,6 +291,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const databaseSslCaBase64 = env.DATABASE_SSL_CA_BASE64?.trim();
   const cloudinary = readCloudinary(env);
   const productMediaNamespace = readProductMediaNamespace(env.PRODUCT_MEDIA_NAMESPACE, cloudinary !== undefined);
+  const commercePolicy = readCommercePolicy(env);
 
   return {
     nodeEnv,
@@ -262,6 +305,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     productMediaMaxPerProduct: readProductMediaLimit(env.PRODUCT_MEDIA_MAX_PER_PRODUCT),
     productMediaNamespace,
     mediaPathConfiguration,
+    commercePolicy,
     ...(databaseUrl ? { databaseUrl } : {}),
     ...(queueDatabaseUrl ? { queueDatabaseUrl } : {}),
     ...(authJwtSecret ? { authJwtSecret } : {}),

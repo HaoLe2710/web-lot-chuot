@@ -9,6 +9,7 @@ import { createStartupDiagnostic } from './startup-diagnostics.js';
 import type { StoragePort } from '../core/contracts/storage.js';
 import type { ProductMediaService } from '../ecommerce/catalog/product-media-service.js';
 import type { InventoryService } from '../ecommerce/inventory/inventory-service.js';
+import type { CartCheckoutOrderServices } from '../ecommerce/cart-checkout-orders/routes.js';
 
 export interface ApiStartupOptions {
   env?: NodeJS.ProcessEnv;
@@ -137,6 +138,7 @@ export async function runApiStartup(
     let catalog: AppDependencies['catalog'];
     let productMedia: ProductMediaService | undefined;
     let inventory: InventoryService | undefined;
+    let commerce: CartCheckoutOrderServices | undefined;
     let identityStore: IdentityStore | undefined;
     if (database) {
       stage = 'database_services';
@@ -147,6 +149,10 @@ export async function runApiStartup(
         { TaxonomyService },
         { createDrizzleInventoryStore },
         { InventoryService },
+        { createDrizzleCommerceStore },
+        { CartService },
+        { CheckoutService },
+        { OrderService },
       ] = await Promise.all([
         import('../core/repositories/drizzle-catalog-store.js'),
         import('../core/repositories/drizzle-identity-store.js'),
@@ -154,10 +160,21 @@ export async function runApiStartup(
         import('../ecommerce/catalog/taxonomy-service.js'),
         import('../core/repositories/drizzle-inventory-store.js'),
         import('../ecommerce/inventory/inventory-service.js'),
+        import('../core/repositories/drizzle-commerce-store.js'),
+        import('../ecommerce/cart/cart-service.js'),
+        import('../ecommerce/checkout/checkout-service.js'),
+        import('../ecommerce/orders/order-service.js'),
       ]);
       const catalogStore = createDrizzleCatalogStore(database.db);
       identityStore = createDrizzleIdentityStore(database.db);
       inventory = new InventoryService(createDrizzleInventoryStore(database.db), catalogStore);
+      const commerceStore = createDrizzleCommerceStore(database.db);
+      const cart = new CartService(commerceStore, storage);
+      commerce = {
+        cart,
+        checkout: new CheckoutService(commerceStore, cart, inventory, config.commercePolicy),
+        orders: new OrderService(commerceStore, inventory, config.commercePolicy),
+      };
       const { ProductMediaService } = await import('../ecommerce/catalog/product-media-service.js');
       const { MediaPathResolver } = await import('../core/shared/media-path-resolver.js');
       productMedia = new ProductMediaService(
@@ -190,6 +207,7 @@ export async function runApiStartup(
       ...(catalog ? { catalog } : {}),
       ...(productMedia ? { productMedia } : {}),
       ...(inventory ? { inventory } : {}),
+      ...(commerce ? { commerce } : {}),
       adminWritesEnabled,
     };
     app = await buildApp(appDependencies);

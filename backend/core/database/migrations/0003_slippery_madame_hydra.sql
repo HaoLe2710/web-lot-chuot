@@ -1,0 +1,2 @@
+ALTER TABLE "orders" ADD COLUMN "guest_access_token_hash" char(64);--> statement-breakpoint
+CREATE INDEX "orders_guest_token_created_idx" ON "orders" USING btree ("guest_access_token_hash","created_at" DESC NULLS LAST) WHERE "orders"."guest_access_token_hash" IS NOT NULL;

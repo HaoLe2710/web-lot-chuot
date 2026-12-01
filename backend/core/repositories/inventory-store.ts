@@ -70,4 +70,6 @@ export interface InventoryStore {
   updateReservation(id: string, status: StockReservationRow['status'], at: Date): Promise<StockReservationRow | null>;
 }
 
-export type InventoryDatabase = DatabaseClient['db'];
+type Database = DatabaseClient['db'];
+type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
+export type InventoryDatabase = Database | Transaction;

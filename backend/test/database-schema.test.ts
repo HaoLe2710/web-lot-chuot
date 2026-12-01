@@ -160,7 +160,7 @@ describe('Drizzle schema and generated migration', () => {
     const migrationFiles = readdirSync(migrationDirectory)
       .filter((file) => /^\d+.*\.sql$/.test(file))
       .sort();
-    expect(migrationFiles).toHaveLength(3);
+    expect(migrationFiles).toHaveLength(4);
 
     const sql = migrationFiles
       .map((file) => readFileSync(`${migrationDirectory}/${file}`, 'utf8'))
@@ -182,6 +182,10 @@ describe('Drizzle schema and generated migration', () => {
     expect(catalogInventoryMigration).toMatch(/ADD COLUMN "stock_identity_key" char\(64\)/i);
     expect(catalogInventoryMigration).toMatch(/CREATE UNIQUE INDEX "inventory_items_stock_identity_uq"/i);
     expect(catalogInventoryMigration).not.toMatch(/^\s*(?:DROP|TRUNCATE|DELETE\s+FROM|UPDATE\s+\S+\s+SET)\b/im);
+    const guestOrderMigration = readFileSync(`${migrationDirectory}/0003_slippery_madame_hydra.sql`, 'utf8');
+    expect(guestOrderMigration).toMatch(/ADD COLUMN "guest_access_token_hash" char\(64\)/i);
+    expect(guestOrderMigration).toMatch(/CREATE INDEX "orders_guest_token_created_idx"/i);
+    expect(guestOrderMigration).not.toMatch(/^\s*(?:DROP|TRUNCATE|DELETE\s+FROM|UPDATE\s+\S+\s+SET)\b/im);
     const createdTables = [...sql.matchAll(/^CREATE TABLE "([^"]+)"/gim)].map((match) => match[1]);
     expect(createdTables.sort()).toEqual(expectedTables);
     expect(sql).not.toMatch(/\bDROP\s+(?:TABLE|INDEX|SCHEMA)\b/i);

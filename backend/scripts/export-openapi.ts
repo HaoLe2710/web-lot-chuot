@@ -6,6 +6,7 @@ import type { CatalogRouteServices } from '../ecommerce/catalog/routes.js';
 import type { IdentityService } from '../identity/identity-service.js';
 import type { ProductMediaService } from '../ecommerce/catalog/product-media-service.js';
 import type { InventoryService } from '../ecommerce/inventory/inventory-service.js';
+import type { CartCheckoutOrderServices } from '../ecommerce/cart-checkout-orders/routes.js';
 
 const unavailable = async (): Promise<never> => {
   throw new Error('OpenAPI schema export does not execute application services.');
@@ -18,7 +19,7 @@ const identity = {
   authenticate: unavailable,
   requirePermission: unavailable,
   bootstrapAdmin: unavailable,
-  seedCatalogPermissions: unavailable,
+  seedAdminPermissions: unavailable,
 } as unknown as IdentityService;
 const catalog = {
   taxonomy: {},
@@ -26,6 +27,7 @@ const catalog = {
 } as unknown as CatalogRouteServices;
 const productMedia = {} as unknown as ProductMediaService;
 const inventory = {} as unknown as InventoryService;
+const commerce = { cart: {}, checkout: {}, orders: {} } as unknown as CartCheckoutOrderServices;
 
 const app = await buildApp({
   config: loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' }),
@@ -33,6 +35,7 @@ const app = await buildApp({
   catalog,
   productMedia,
   inventory,
+  commerce,
 });
 
 try {

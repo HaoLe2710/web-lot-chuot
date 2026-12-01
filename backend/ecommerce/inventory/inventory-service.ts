@@ -417,32 +417,38 @@ export class InventoryService {
   }
 
   async reserveForOrderItem(orderItemId: string, expiresAt: Date | null = null): Promise<StockReservationRow> {
-    return this.store.transaction(async (transaction) => {
-      const orderItem = await transaction.getOrderItem(orderItemId, true);
-      if (!orderItem) throw new DomainError(404, 'ORDER_ITEM_NOT_FOUND', 'Not Found', 'The order item was not found.');
-      if (!Number.isInteger(orderItem.quantity) || orderItem.quantity < 1) conflict('INVALID_ORDER_ITEM_QUANTITY', 'The order item quantity is invalid.');
-      const previous = await transaction.getReservationByOrderItem(orderItem.id, true);
-      if (previous) {
-        if (previous.status === 'HELD' && previous.quantity === orderItem.quantity) return previous;
-        conflict('RESERVATION_ALREADY_EXISTS', 'This order item already has a reservation that cannot be held again.');
-      }
-      const inventoryItemId = await transaction.getVariantInventoryItemId(orderItem.variantId);
-      if (!inventoryItemId) conflict('VARIANT_INVENTORY_NOT_LINKED', 'The order item variant has no linked inventory item.');
-      const item = await transaction.getItem(inventoryItemId, true);
-      if (!item) notFound();
-      if (item.status !== 'ACTIVE') conflict('INVENTORY_ITEM_INACTIVE', 'An inactive material cannot be reserved.');
-      if (item.onHandQty - item.reservedQty < orderItem.quantity) conflict('INSUFFICIENT_AVAILABLE_STOCK', 'There is not enough available stock for this order item.');
-      const updated = await transaction.updateCounts(item.id, item.onHandQty, item.reservedQty + orderItem.quantity);
-      if (!updated) notFound();
-      return transaction.createReservation({
-        orderItemId: orderItem.id,
-        inventoryItemId: item.id,
-        quantity: orderItem.quantity,
-        status: 'HELD',
-        expiresAt,
-        releasedAt: null,
-        consumedAt: null,
-      });
+    return this.store.transaction((transaction) => this.reserveForOrderItemInTransaction(transaction, orderItemId, expiresAt));
+  }
+
+  async reserveForOrderItemInTransaction(
+    transaction: InventoryStore,
+    orderItemId: string,
+    expiresAt: Date | null = null,
+  ): Promise<StockReservationRow> {
+    const orderItem = await transaction.getOrderItem(orderItemId, true);
+    if (!orderItem) throw new DomainError(404, 'ORDER_ITEM_NOT_FOUND', 'Not Found', 'The order item was not found.');
+    if (!Number.isInteger(orderItem.quantity) || orderItem.quantity < 1) conflict('INVALID_ORDER_ITEM_QUANTITY', 'The order item quantity is invalid.');
+    const previous = await transaction.getReservationByOrderItem(orderItem.id, true);
+    if (previous) {
+      if (previous.status === 'HELD' && previous.quantity === orderItem.quantity) return previous;
+      conflict('RESERVATION_ALREADY_EXISTS', 'This order item already has a reservation that cannot be held again.');
+    }
+    const inventoryItemId = await transaction.getVariantInventoryItemId(orderItem.variantId);
+    if (!inventoryItemId) conflict('VARIANT_INVENTORY_NOT_LINKED', 'The order item variant has no linked inventory item.');
+    const item = await transaction.getItem(inventoryItemId, true);
+    if (!item) notFound();
+    if (item.status !== 'ACTIVE') conflict('INVENTORY_ITEM_INACTIVE', 'An inactive material cannot be reserved.');
+    if (item.onHandQty - item.reservedQty < orderItem.quantity) conflict('INSUFFICIENT_AVAILABLE_STOCK', 'There is not enough available stock for this order item.');
+    const updated = await transaction.updateCounts(item.id, item.onHandQty, item.reservedQty + orderItem.quantity);
+    if (!updated) notFound();
+    return transaction.createReservation({
+      orderItemId: orderItem.id,
+      inventoryItemId: item.id,
+      quantity: orderItem.quantity,
+      status: 'HELD',
+      expiresAt,
+      releasedAt: null,
+      consumedAt: null,
     });
   }
 
@@ -453,53 +459,57 @@ export class InventoryService {
   }
 
   async releaseReservation(id: string): Promise<StockReservationRow> {
-    return this.store.transaction(async (transaction) => {
-      const reservation = await transaction.getReservation(id, true);
-      if (!reservation) throw new DomainError(404, 'RESERVATION_NOT_FOUND', 'Not Found', 'The stock reservation was not found.');
-      if (reservation.status === 'RELEASED') return reservation;
-      if (reservation.status !== 'HELD') conflict('RESERVATION_NOT_HELD', 'Only a held reservation can be released.');
-      const item = await transaction.getItem(reservation.inventoryItemId, true);
-      if (!item) notFound();
-      if (item.reservedQty < reservation.quantity) conflict('RESERVATION_INVARIANT_FAILED', 'The reserved quantity is inconsistent with this reservation.');
-      const updatedItem = await transaction.updateCounts(item.id, item.onHandQty, item.reservedQty - reservation.quantity);
-      if (!updatedItem) notFound();
-      const updatedReservation = await transaction.updateReservation(reservation.id, 'RELEASED', new Date());
-      if (!updatedReservation) throw new Error('The reservation could not be released.');
-      return updatedReservation;
-    });
+    return this.store.transaction((transaction) => this.releaseReservationInTransaction(transaction, id));
+  }
+
+  async releaseReservationInTransaction(transaction: InventoryStore, id: string): Promise<StockReservationRow> {
+    const reservation = await transaction.getReservation(id, true);
+    if (!reservation) throw new DomainError(404, 'RESERVATION_NOT_FOUND', 'Not Found', 'The stock reservation was not found.');
+    if (reservation.status === 'RELEASED') return reservation;
+    if (reservation.status !== 'HELD') conflict('RESERVATION_NOT_HELD', 'Only a held reservation can be released.');
+    const item = await transaction.getItem(reservation.inventoryItemId, true);
+    if (!item) notFound();
+    if (item.reservedQty < reservation.quantity) conflict('RESERVATION_INVARIANT_FAILED', 'The reserved quantity is inconsistent with this reservation.');
+    const updatedItem = await transaction.updateCounts(item.id, item.onHandQty, item.reservedQty - reservation.quantity);
+    if (!updatedItem) notFound();
+    const updatedReservation = await transaction.updateReservation(reservation.id, 'RELEASED', new Date());
+    if (!updatedReservation) throw new Error('The reservation could not be released.');
+    return updatedReservation;
   }
 
   async consumeReservation(id: string): Promise<StockReservationRow> {
-    return this.store.transaction(async (transaction) => {
-      const reservation = await transaction.getReservation(id, true);
-      if (!reservation) throw new DomainError(404, 'RESERVATION_NOT_FOUND', 'Not Found', 'The stock reservation was not found.');
-      if (reservation.status === 'CONSUMED') return reservation;
-      if (reservation.status !== 'HELD') conflict('RESERVATION_NOT_HELD', 'Only a held reservation can be consumed.');
-      const item = await transaction.getItem(reservation.inventoryItemId, true);
-      if (!item) notFound();
-      if (item.reservedQty < reservation.quantity || item.onHandQty < reservation.quantity) {
-        conflict('RESERVATION_INVARIANT_FAILED', 'The on-hand or reserved quantity is inconsistent with this reservation.');
-      }
-      const updatedItem = await transaction.updateCounts(
-        item.id,
-        item.onHandQty - reservation.quantity,
-        item.reservedQty - reservation.quantity,
-      );
-      if (!updatedItem) notFound();
-      const at = new Date();
-      const updatedReservation = await transaction.updateReservation(reservation.id, 'CONSUMED', at);
-      if (!updatedReservation) throw new Error('The reservation could not be consumed.');
-      await transaction.createMovement({
-        inventoryItemId: item.id,
-        movementType: 'CONSUME',
-        quantityDelta: -reservation.quantity,
-        referenceType: 'stock_reservation',
-        referenceId: reservation.id,
-        operationKey: `reservation-consume:${reservation.id}`,
-        actorUserId: null,
-        note: 'Reservation consumption',
-      });
-      return updatedReservation;
+    return this.store.transaction((transaction) => this.consumeReservationInTransaction(transaction, id));
+  }
+
+  async consumeReservationInTransaction(transaction: InventoryStore, id: string): Promise<StockReservationRow> {
+    const reservation = await transaction.getReservation(id, true);
+    if (!reservation) throw new DomainError(404, 'RESERVATION_NOT_FOUND', 'Not Found', 'The stock reservation was not found.');
+    if (reservation.status === 'CONSUMED') return reservation;
+    if (reservation.status !== 'HELD') conflict('RESERVATION_NOT_HELD', 'Only a held reservation can be consumed.');
+    const item = await transaction.getItem(reservation.inventoryItemId, true);
+    if (!item) notFound();
+    if (item.reservedQty < reservation.quantity || item.onHandQty < reservation.quantity) {
+      conflict('RESERVATION_INVARIANT_FAILED', 'The on-hand or reserved quantity is inconsistent with this reservation.');
+    }
+    const updated = await transaction.updateCounts(
+      item.id,
+      item.onHandQty - reservation.quantity,
+      item.reservedQty - reservation.quantity,
+    );
+    if (!updated) notFound();
+    const at = new Date();
+    const updatedReservation = await transaction.updateReservation(reservation.id, 'CONSUMED', at);
+    if (!updatedReservation) throw new Error('The reservation could not be consumed.');
+    await transaction.createMovement({
+      inventoryItemId: item.id,
+      movementType: 'CONSUME',
+      quantityDelta: -reservation.quantity,
+      referenceType: 'stock_reservation',
+      referenceId: reservation.id,
+      operationKey: `reservation-consume:${reservation.id}`,
+      actorUserId: null,
+      note: 'Reservation consumption',
     });
+    return updatedReservation;
   }
 }

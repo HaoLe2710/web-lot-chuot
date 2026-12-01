@@ -8,7 +8,7 @@ type Database = DatabaseClient['db'];
 type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0];
 type Executor = Database | Transaction;
 
-const CATALOG_PERMISSIONS = [
+const ADMIN_PERMISSIONS = [
   ['catalog:read', 'Read catalog configuration and products'],
   ['catalog:create', 'Create products, product types and categories'],
   ['catalog:update', 'Update catalog products, product types and categories'],
@@ -19,6 +19,13 @@ const CATALOG_PERMISSIONS = [
   ['inventory:create', 'Create inventory items and record stock receipts'],
   ['inventory:update', 'Update inventory item details and status'],
   ['inventory:adjust', 'Record stock adjustments with a required reason'],
+  ['order:read', 'Read order records, sales snapshots and order history'],
+  ['order:read_contact', 'Read customer contact details and shipping addresses on orders'],
+  ['order:search_contact', 'Search orders by customer name, email or phone number'],
+  ['order:confirm', 'Confirm eligible COD orders without marking payment as successful'],
+  ['order:cancel', 'Cancel eligible orders and release held stock with a reason'],
+  ['order:fulfill', 'Perform production and shipping commands when their workflows are available'],
+  ['order:payment:reconcile', 'Reconcile a payment using an approved evidence workflow'],
 ] as const;
 
 class DrizzleIdentityStore implements IdentityStore {
@@ -97,24 +104,24 @@ class DrizzleIdentityStore implements IdentityStore {
       .where(eq(refreshTokens.id, id));
   }
 
-  async ensureCatalogRolePermissions(): Promise<void> {
+  async ensureAdminRolePermissions(): Promise<void> {
     await this.db.insert(roles).values({
       id: createEntityId('rol'),
       code: 'ADMIN',
       name: 'Catalog administrator',
-      description: 'Explicitly bootstrapped administrator for catalog operations.',
+      description: 'Explicitly bootstrapped administrator for Admin operations.',
       isActive: true,
     }).onConflictDoNothing();
     const [adminRole] = await this.db.select().from(roles).where(eq(roles.code, 'ADMIN')).limit(1);
     if (!adminRole) throw new Error('Admin role seed returned no row.');
 
-    for (const [code, description] of CATALOG_PERMISSIONS) {
+    for (const [code, description] of ADMIN_PERMISSIONS) {
       const [permission] = await this.db.insert(permissions).values({
         id: createEntityId('per'),
         code,
         description,
       }).onConflictDoUpdate({ target: permissions.code, set: { description } }).returning();
-      if (!permission) throw new Error('Catalog permission seed returned no row.');
+      if (!permission) throw new Error('Admin permission seed returned no row.');
       await this.db.insert(rolePermissions).values({ roleId: adminRole.id, permissionId: permission.id }).onConflictDoNothing();
     }
   }

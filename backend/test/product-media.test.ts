@@ -190,7 +190,7 @@ function identity(): IdentityService {
   return {
     requirePermission,
     authenticate: vi.fn(async () => ({ user: { id: ownerUserId, email: 'admin@example.test', displayName: null }, permissions: ['catalog:read', 'catalog:update'] })),
-    login: vi.fn(), refresh: vi.fn(), logout: vi.fn(), bootstrapAdmin: vi.fn(), seedCatalogPermissions: vi.fn(),
+    login: vi.fn(), refresh: vi.fn(), logout: vi.fn(), bootstrapAdmin: vi.fn(), seedAdminPermissions: vi.fn(),
   } as unknown as IdentityService;
 }
 

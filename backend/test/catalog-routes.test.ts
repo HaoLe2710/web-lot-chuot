@@ -33,7 +33,7 @@ function identity(): IdentityService {
     refresh: vi.fn(),
     logout: vi.fn(),
     bootstrapAdmin: vi.fn(),
-    seedCatalogPermissions: vi.fn(),
+    seedAdminPermissions: vi.fn(),
   } as unknown as IdentityService;
 }
 

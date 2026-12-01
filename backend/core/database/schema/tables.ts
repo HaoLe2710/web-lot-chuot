@@ -506,6 +506,7 @@ export const orders = pgTable(
     userId: varchar('user_id', { length: 32 }).references(() => users.id, {
       onDelete: 'restrict',
     }),
+    guestAccessTokenHash: char('guest_access_token_hash', { length: 64 }),
     status: varchar('status', { length: 20 }).notNull(),
     contactInfo: jsonObject('contact_info').notNull(),
     shippingAddress: jsonObject('shipping_address').notNull(),
@@ -527,6 +528,8 @@ export const orders = pgTable(
   (table) => [
     uniqueIndex('orders_order_number_uq').on(table.orderNumber),
     index('orders_user_created_idx').on(table.userId, table.createdAt.desc()),
+    index('orders_guest_token_created_idx').on(table.guestAccessTokenHash, table.createdAt.desc())
+      .where(sql`${table.guestAccessTokenHash} IS NOT NULL`),
     index('orders_status_created_idx').on(table.status, table.createdAt.desc()),
     index('orders_status_payment_due_idx').on(table.status, table.paymentDueAt),
     check(

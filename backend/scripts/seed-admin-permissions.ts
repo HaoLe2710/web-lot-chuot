@@ -19,7 +19,7 @@ async function main(): Promise<void> {
     const inspection = await database.inspect();
     if (!inspection.tlsEncrypted) throw new Error('Refusing to seed permissions over an unencrypted database connection.');
     const identityStore = createDrizzleIdentityStore(database.db);
-    await identityStore.transaction((transaction) => transaction.ensureCatalogRolePermissions());
+    await identityStore.transaction((transaction) => transaction.ensureAdminRolePermissions());
     process.stdout.write('Admin role permissions synchronized idempotently.\n');
   } finally {
     await database.close();

@@ -14,6 +14,8 @@ import type { ProductMediaService } from '../ecommerce/catalog/product-media-ser
 import { registerProductMediaRoutes } from '../ecommerce/catalog/product-media-routes.js';
 import type { InventoryService } from '../ecommerce/inventory/inventory-service.js';
 import { registerInventoryRoutes } from '../ecommerce/inventory/routes.js';
+import type { CartCheckoutOrderServices } from '../ecommerce/cart-checkout-orders/routes.js';
+import { registerCartCheckoutOrderRoutes } from '../ecommerce/cart-checkout-orders/routes.js';
 
 const LivenessSchema = Type.Object(
   {
@@ -71,6 +73,7 @@ export interface AppDependencies {
   catalog?: CatalogRouteServices;
   productMedia?: ProductMediaService;
   inventory?: InventoryService;
+  commerce?: CartCheckoutOrderServices;
   adminWritesEnabled?: boolean;
 }
 
@@ -98,6 +101,7 @@ export async function buildApp({
   catalog,
   productMedia,
   inventory,
+  commerce,
   adminWritesEnabled = true,
 }: AppDependencies): Promise<FastifyInstance> {
   const app = Fastify({
@@ -140,6 +144,10 @@ export async function buildApp({
         { name: 'Admin Catalog', description: 'Permission-protected catalog management.' },
         { name: 'Product Media', description: 'Signed product image uploads and gallery management.' },
         { name: 'Admin Inventory', description: 'Permission-protected material inventory and stock history.' },
+        { name: 'Cart', description: 'Guest cart ownership, pricing and availability.' },
+        { name: 'Checkout', description: 'Server-priced checkout quotes and order placement.' },
+        { name: 'Customer Orders', description: 'Guest order access protected by the guest session credential.' },
+        { name: 'Admin Orders', description: 'Permission-protected order management and workflow commands.' },
         { name: 'Admin Auth', description: 'Admin login and token rotation.' },
       ],
       components: {
@@ -238,6 +246,14 @@ export async function buildApp({
   if (inventory) {
     if (!identity) throw new Error('Inventory routes require an IdentityService for backend authorization.');
     registerInventoryRoutes(app, { inventory }, identity, adminWritesEnabled);
+  }
+  if (commerce) {
+    if (!identity) throw new Error('Order management routes require an IdentityService for administrator authorization.');
+    registerCartCheckoutOrderRoutes(app, commerce, identity, {
+      allowedOrigins: config.allowedOrigins,
+      production: config.nodeEnv === 'production',
+      adminWritesEnabled,
+    });
   }
 
   app.get(

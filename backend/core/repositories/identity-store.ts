@@ -17,7 +17,7 @@ export interface IdentityStore {
   revokeRefreshToken(id: string, at: Date): Promise<void>;
   revokeRefreshFamily(familyId: string, at: Date): Promise<void>;
   replaceRefreshToken(id: string, replacementId: string, at: Date): Promise<void>;
-  ensureCatalogRolePermissions(): Promise<void>;
+  ensureAdminRolePermissions(): Promise<void>;
   assignAdminRole(userId: string): Promise<void>;
 }
 

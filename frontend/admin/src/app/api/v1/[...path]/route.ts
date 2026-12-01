@@ -62,6 +62,10 @@ function isInventoryStockMutation(method: string, path: string): boolean {
   return method === 'POST' && /^inventory\/items\/[a-zA-Z0-9_-]+\/(?:receipts|adjustments)$/.test(path);
 }
 
+function isOrderCommandMutation(method: string, path: string): boolean {
+  return method === 'POST' && /^orders\/[a-zA-Z0-9_-]+\/(?:confirm|cancel|start-processing|ship|complete)$/.test(path);
+}
+
 function expectedOrigin(request: NextRequest): string {
   const host = request.headers.get('x-forwarded-host')?.split(',')[0]?.trim() ?? request.headers.get('host');
   const protocol = request.headers.get('x-forwarded-proto')?.split(',')[0]?.trim() ?? request.nextUrl.protocol.slice(0, -1);
@@ -217,7 +221,9 @@ async function proxy(request: NextRequest, path: string): Promise<NextResponse> 
   const target = `admin/${path}${request.nextUrl.search}`;
   const method = request.method;
   const contentType = request.headers.get('content-type');
-  const idempotencyKey = isInventoryStockMutation(method, path) ? request.headers.get('idempotency-key') : null;
+  const idempotencyKey = isInventoryStockMutation(method, path) || isOrderCommandMutation(method, path)
+    ? request.headers.get('idempotency-key')
+    : null;
   const rawBody = isMutation(method) ? await request.text() : '';
   if (rawBody.length > 100_000) return problem(request, 413, 'REQUEST_TOO_LARGE', 'Content Too Large', 'The catalog request is too large.');
 

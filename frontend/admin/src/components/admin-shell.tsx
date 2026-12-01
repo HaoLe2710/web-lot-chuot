@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { BarChart3, Boxes, LogOut, Menu, Package, Shapes, Tags, X } from 'lucide-react';
+import { BarChart3, Boxes, ClipboardList, LogOut, Menu, Package, Shapes, Tags, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { api } from '@/lib/api';
 
@@ -12,6 +12,7 @@ const navigationGroups: Array<{ title: string; items: Array<{ href: string; labe
   { title: 'Sản phẩm', items: [{ href: '/products', label: 'Sản phẩm', icon: Package }, { href: '/categories', label: 'Danh mục', icon: Tags }] },
   { title: 'Cấu hình', items: [{ href: '/product-types', label: 'Loại sản phẩm', icon: Shapes }, { href: '/metadata', label: 'Thuộc tính', icon: Boxes }] },
   { title: 'Kho hàng', items: [{ href: '/inventory', label: 'Phôi và tồn kho', icon: Boxes }] },
+  { title: 'Vận hành', items: [{ href: '/orders', label: 'Đơn hàng', icon: ClipboardList }] },
 ];
 const navigation = navigationGroups.flatMap((group) => group.items);
 

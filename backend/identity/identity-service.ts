@@ -36,7 +36,7 @@ export interface IdentityService {
   authenticate(accessToken: string | undefined): Promise<AdminPrincipal>;
   requirePermission(accessToken: string | undefined, permission: string): Promise<AdminPrincipal>;
   bootstrapAdmin(email: string, password: string, displayName?: string): Promise<{ userId: string }>;
-  seedCatalogPermissions(): Promise<void>;
+  seedAdminPermissions(): Promise<void>;
 }
 
 function unauthorized(): never {
@@ -179,7 +179,7 @@ class DefaultIdentityService implements IdentityService {
     validatePassword(password);
     const passwordHash = await argon2.hash(password, ARGON_OPTIONS);
     return this.store.transaction(async (transaction) => {
-      await transaction.ensureCatalogRolePermissions();
+      await transaction.ensureAdminRolePermissions();
       let user = await transaction.findUserByEmail(email);
       if (!user) {
         user = await transaction.createUser({
@@ -207,8 +207,8 @@ class DefaultIdentityService implements IdentityService {
     });
   }
 
-  async seedCatalogPermissions(): Promise<void> {
-    await this.store.transaction((transaction) => transaction.ensureCatalogRolePermissions());
+  async seedAdminPermissions(): Promise<void> {
+    await this.store.transaction((transaction) => transaction.ensureAdminRolePermissions());
   }
 
   private async issueForUser(user: UserRow): Promise<AuthTokens> {

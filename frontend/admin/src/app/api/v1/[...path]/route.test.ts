@@ -7,8 +7,10 @@ import { POST } from './route';
 const fetchMock = vi.fn<typeof fetch>();
 const receiptPath = ['admin', 'inventory', 'items', 'inv_test', 'receipts'];
 const adjustmentPath = ['admin', 'inventory', 'items', 'inv_test', 'adjustments'];
+const orderCancelPath = ['admin', 'orders', 'ord_test', 'cancel'];
 const receiptBody = { quantity: 100, note: 'Initial receipt' };
 const adjustmentBody = { quantityDelta: -5, reason: 'Cycle count' };
+const cancellationBody = { reason: 'Customer requested cancellation' };
 const idempotencyKey = '11111111-1111-4111-8111-111111111111';
 
 function makeRequest(
@@ -43,7 +45,7 @@ function lastUpstreamCall() {
   return { url: String(input), init, headers: new Headers(init?.headers) };
 }
 
-describe('Admin BFF inventory idempotency header forwarding', () => {
+describe('Admin BFF idempotency header forwarding', () => {
   beforeEach(() => {
     fetchMock.mockReset();
     vi.stubEnv('API_BASE_URL', 'https://api.dev.example');
@@ -94,13 +96,31 @@ describe('Admin BFF inventory idempotency header forwarding', () => {
     expect(upstream.headers.has('idempotency-key')).toBe(false);
   });
 
-  it('keeps the header allowlist scoped to receipt and adjustment endpoints and preserves CSRF checks', async () => {
+  it('forwards idempotency keys for order commands without forwarding browser authorization', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ data: { id: 'ord_test', status: 'CANCELLED' } }), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    }));
+    const response = await callPost(orderCancelPath, cancellationBody, { 'idempotency-key': idempotencyKey });
+    const upstream = lastUpstreamCall();
+
+    expect(response.status).toBe(200);
+    expect(upstream.url).toBe(`https://api.dev.example/api/v1/${orderCancelPath.join('/')}`);
+    expect(upstream.headers.get('idempotency-key')).toBe(idempotencyKey);
+    expect(upstream.headers.get('authorization')).toBe('Bearer cookie-access-token');
+    expect(upstream.headers.get('cookie')).toBeNull();
+  });
+
+  it('keeps the header allowlist scoped to stock writes and order commands and preserves CSRF checks', async () => {
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ data: {} }), {
       status: 201,
       headers: { 'content-type': 'application/json' },
     }));
 
     await callPost(['admin', 'inventory', 'items'], { code: 'MAT-TEST' }, { 'idempotency-key': idempotencyKey });
+    expect(lastUpstreamCall().headers.has('idempotency-key')).toBe(false);
+
+    await callPost(['admin', 'orders', 'ord_test'], {}, { 'idempotency-key': idempotencyKey });
     expect(lastUpstreamCall().headers.has('idempotency-key')).toBe(false);
 
     const rejected = makeRequest(receiptPath, receiptBody, {
@@ -110,6 +130,6 @@ describe('Admin BFF inventory idempotency header forwarding', () => {
     const response = await POST(rejected, { params: Promise.resolve({ path: receiptPath }) });
     expect(response.status).toBe(403);
     expect(await response.json()).toMatchObject({ code: 'CSRF_REJECTED' });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 });
