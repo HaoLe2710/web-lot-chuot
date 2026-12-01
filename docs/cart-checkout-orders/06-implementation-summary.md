@@ -22,4 +22,4 @@ Checkout remains unavailable until payment, shipping and tax configuration is ex
 
 ## Git and scope
 
-Feature branch: `feature/cart-checkout-order-management`. No commit, push, migration application, seed or deployment was performed. `frontend/customer/**` was not edited by this task.
+Feature branch: `feature/cart-checkout-order-management`. Commit `2df513d` was pushed fast-forward to `origin/dev` at the user's explicit request. No migration application or permission seed was performed. The user reported deploying Hostless and Netlify; API-only Hostless verification is recorded in [07-acceptance-review.md](07-acceptance-review.md). `frontend/customer/**` was not edited.
