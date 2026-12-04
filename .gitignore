@@ -5,6 +5,7 @@
 **/coverage/
 **/.turbo/
 **/.cache/
+frontend/customer/public/demo-local-art/
 playwright-report/
 test-results/
 *.tsbuildinfo

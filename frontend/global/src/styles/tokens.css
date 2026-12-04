@@ -41,7 +41,7 @@
   --status-neutral-muted: #626b7a;
   --surface-cobalt-soft: #eaf0ff;
   --focus-ring: var(--brand-vivid-cobalt);
-  --font-body: "Be Vietnam Pro", Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-body: ui-sans-serif, system-ui, sans-serif;
 }
 
 @theme inline {
