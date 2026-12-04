@@ -46,6 +46,15 @@ async function deleteFixture(database: ReturnType<typeof createDatabaseClient>, 
     await pool.query('DELETE FROM product_variants WHERE product_id = $1', [row.id]);
     await pool.query('DELETE FROM products WHERE id = $1', [row.id]);
   }
+  const inventory = await pool.query<{ id: string }>(
+    'SELECT id FROM inventory_items WHERE product_type_id IN (SELECT id FROM product_types WHERE code = $1)',
+    [fixture.productTypeCode],
+  );
+  for (const row of inventory.rows) {
+    await pool.query('DELETE FROM stock_reservations WHERE inventory_item_id = $1', [row.id]);
+    await pool.query('DELETE FROM stock_movements WHERE inventory_item_id = $1', [row.id]);
+    await pool.query('DELETE FROM inventory_items WHERE id = $1', [row.id]);
+  }
   await pool.query('DELETE FROM categories WHERE slug = $1', [fixture.categorySlug]);
   await pool.query('DELETE FROM product_types WHERE code = $1', [fixture.productTypeCode]);
   await pool.query('DELETE FROM product_metadata WHERE code = $1', [fixture.metadataCode]);
