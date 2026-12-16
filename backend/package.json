@@ -17,6 +17,8 @@
     "db:inspect": "tsx scripts/inspect-db.ts",
     "admin:bootstrap": "tsx scripts/bootstrap-admin.ts",
     "admin:permissions:seed": "tsx scripts/seed-admin-permissions.ts",
+    "demo:seed": "tsx scripts/seed-demo-catalog.ts",
+    "demo:cleanup": "tsx scripts/cleanup-demo-catalog.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
     "openapi:export": "tsx scripts/export-openapi.ts"

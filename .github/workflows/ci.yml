@@ -43,21 +43,21 @@ jobs:
           key: dev-backend-readiness-${{ github.sha }}
           restore-keys: dev-backend-readiness-
 
-      - name: Restore last accepted Customer Dev Build Hook SHA
+      - name: Restore last verified Customer Dev deployment SHA
         if: ${{ github.ref == 'refs/heads/dev' }}
         uses: actions/cache/restore@v6
         with:
           path: .deploy-state/customer.sha
-          key: dev-customer-hook-${{ github.sha }}
-          restore-keys: dev-customer-hook-
+          key: dev-customer-published-${{ github.sha }}
+          restore-keys: dev-customer-published-
 
-      - name: Restore last accepted Admin Dev Build Hook SHA
+      - name: Restore last verified Admin Dev deployment SHA
         if: ${{ github.ref == 'refs/heads/dev' }}
         uses: actions/cache/restore@v6
         with:
           path: .deploy-state/admin.sha
-          key: dev-admin-hook-${{ github.sha }}
-          restore-keys: dev-admin-hook-
+          key: dev-admin-published-${{ github.sha }}
+          restore-keys: dev-admin-published-
 
       - name: Read deployment watermarks
         id: deploy-baselines
@@ -100,7 +100,7 @@ jobs:
         run: pnpm test
 
       - name: Test deploy policies and clients
-        run: node --test .github/scripts/netlify-deploy-policy.test.mjs .github/scripts/post-netlify-build-hook.test.mjs .github/scripts/hostless-deploy-policy.test.mjs .github/scripts/deploy-hostless-app.test.mjs
+        run: node --test .github/scripts/netlify-deploy-policy.test.mjs .github/scripts/post-netlify-build-hook.test.mjs .github/scripts/verify-netlify-deploy.test.mjs .github/scripts/hostless-deploy-policy.test.mjs .github/scripts/deploy-hostless-app.test.mjs
 
       - name: Build
         run: pnpm build
@@ -219,18 +219,28 @@ jobs:
           NETLIFY_BUILD_HOOK_SECRET_NAME: NETLIFY_CUSTOMER_DEV_HOOK
         run: node .github/scripts/post-netlify-build-hook.mjs
 
-      - name: Save accepted Customer Dev Build Hook SHA
+      - name: Verify published Customer Dev deployment
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ vars.NETLIFY_CUSTOMER_DEV_SITE_ID }}
+          NETLIFY_EXPECTED_COMMIT_SHA: ${{ github.sha }}
+          NETLIFY_EXPECTED_BRANCH: dev
+          NETLIFY_DEPLOY_TIMEOUT_MS: '900000'
+          NETLIFY_DEPLOY_POLL_INTERVAL_MS: '5000'
+        run: node .github/scripts/verify-netlify-deploy.mjs
+
+      - name: Save verified Customer Dev deployment SHA
         shell: bash
         run: |
           mkdir -p .deploy-state
           printf '%s\n' "$GITHUB_SHA" > .deploy-state/customer.sha
 
-      - name: Persist accepted Customer Dev Build Hook SHA
+      - name: Persist verified Customer Dev deployment SHA
         uses: actions/cache/save@v6
         continue-on-error: true
         with:
           path: .deploy-state/customer.sha
-          key: dev-customer-hook-${{ github.sha }}
+          key: dev-customer-published-${{ github.sha }}
 
   deploy-admin-dev:
     needs: [quality, deploy-backend-dev]
@@ -265,15 +275,25 @@ jobs:
           NETLIFY_BUILD_HOOK_SECRET_NAME: NETLIFY_ADMIN_DEV_HOOK
         run: node .github/scripts/post-netlify-build-hook.mjs
 
-      - name: Save accepted Admin Dev Build Hook SHA
+      - name: Verify published Admin Dev deployment
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ vars.NETLIFY_ADMIN_DEV_SITE_ID }}
+          NETLIFY_EXPECTED_COMMIT_SHA: ${{ github.sha }}
+          NETLIFY_EXPECTED_BRANCH: dev
+          NETLIFY_DEPLOY_TIMEOUT_MS: '900000'
+          NETLIFY_DEPLOY_POLL_INTERVAL_MS: '5000'
+        run: node .github/scripts/verify-netlify-deploy.mjs
+
+      - name: Save verified Admin Dev deployment SHA
         shell: bash
         run: |
           mkdir -p .deploy-state
           printf '%s\n' "$GITHUB_SHA" > .deploy-state/admin.sha
 
-      - name: Persist accepted Admin Dev Build Hook SHA
+      - name: Persist verified Admin Dev deployment SHA
         uses: actions/cache/save@v6
         continue-on-error: true
         with:
           path: .deploy-state/admin.sha
-          key: dev-admin-hook-${{ github.sha }}
+          key: dev-admin-published-${{ github.sha }}
