@@ -21,6 +21,8 @@
     "pgboss:check": "pnpm --filter @pod/backend pgboss:check",
     "db:app-check": "pnpm --filter @pod/backend db:app-check",
     "db:inspect": "pnpm --filter @pod/backend db:inspect",
+    "demo:seed": "pnpm --filter @pod/backend demo:seed",
+    "demo:cleanup": "pnpm --filter @pod/backend demo:cleanup",
     "db:generate": "pnpm --filter @pod/backend db:generate",
     "db:migrate": "pnpm --filter @pod/backend db:migrate",
     "api:types": "pnpm --filter @pod/backend openapi:export && pnpm --filter @pod/global exec openapi-typescript ../../backend/openapi.json -o src/api/schema.d.ts"

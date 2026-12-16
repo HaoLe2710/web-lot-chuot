@@ -10,7 +10,7 @@ export function StorefrontFooter({ categories = [] }: Readonly<{ categories?: Pu
         <div><h2>Company</h2><span>Contact</span><span>Instagram</span></div>
         <div><h2>Resources</h2><span>Terms of Service</span><span>Cookie Policy</span><span>Cookie settings</span><span>Privacy Policy</span><span>Creator Policy</span><span>Desk mat guides</span><span>Size guide</span></div>
       </nav>
-      <div className="storefront-footer-brand"><Link href="/">deskmat.io</Link><span>development storefront</span><span aria-hidden="true">🇸🇪</span></div>
+      <div className="storefront-footer-brand"><Link href="/">deskmat</Link><span>made for your setup</span></div>
     </div>
   </footer>;
 }

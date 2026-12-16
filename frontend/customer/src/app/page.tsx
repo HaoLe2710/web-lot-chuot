@@ -7,6 +7,7 @@ import { HeroCrossfade } from '@/components/hero-crossfade';
 import { StorefrontFooter } from '@/components/storefront-footer';
 import { StorefrontHeader } from '@/components/storefront-header';
 import { getPublicCategories, getPublicProduct, getPublicProducts } from '@/lib/catalog';
+import { getDemoVisual } from '@/lib/demo-visuals';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,7 +35,6 @@ function SectionHeading({ id, title, body, centered = false }: Readonly<{ id?: s
 
 async function getDevelopmentVisual(slug: string, index: number): Promise<string | undefined> {
   if (process.env.NODE_ENV === 'production') return undefined;
-  const { getDemoVisual } = await import('@/lib/demo-visuals');
   return getDemoVisual(slug, index);
 }
 
@@ -45,9 +45,9 @@ async function ProductVisual({ product, index }: Readonly<{ product: PublicProdu
 }
 
 function ProductTile({ product, index }: Readonly<{ product: PublicProductListItem; index: number }>) {
-  return <Link href={`/products/${product.slug}`} className="home-product-tile group">
-    <div className="home-product-image"><ProductVisual product={product} index={index} /><span className="home-price-badge">{compactPriceRange(product.minPrice, product.maxPrice)}</span></div>
-    <span className="sr-only">{product.name}</span>
+  const name = product.name.replace(/^Local Demo\s*[·—-]\s*/i, '');
+  return <Link href={`/products/${product.slug}`} className="home-product-tile group" aria-label={`${name} · ${compactPriceRange(product.minPrice, product.maxPrice)}`}>
+    <div className="home-product-image"><ProductVisual product={{ ...product, name }} index={index} /><span className="home-price-badge">{compactPriceRange(product.minPrice, product.maxPrice)}</span></div>
   </Link>;
 }
 
@@ -65,31 +65,18 @@ function DesignRail({ products }: Readonly<{ products: PublicProductListItem[] }
   return <div className="home-design-rail">{rows.map((row, rowIndex) => <div key={rowIndex} className="home-design-row">{row.map((product, index) => <ProductTile key={product.id} product={product} index={index + rowIndex * 10 + 9} />)}</div>)}</div>;
 }
 
-function DemoReviews({ products }: Readonly<{ products: PublicProductListItem[] }>) {
-  if (process.env.NODE_ENV === 'production') return null;
-  return <section aria-labelledby="reviews-title" className="home-reviews">
-    <div className="storefront-shell">
-      <SectionHeading id="reviews-title" title="Reviews" centered />
-      <div className="home-review-score"><strong>5/5</strong><span aria-hidden="true">★★★★★</span><small>Development preview · review source chưa kết nối</small></div>
-      <div className="home-review-grid">{products.slice(0, 4).map((product, index) => <article key={product.id} className="home-review-card"><div className="home-review-image"><ProductVisual product={product} index={index + 3} /></div><p>Development-only visual placeholder. Review content chưa được xác nhận trong backend.</p></article>)}</div>
-    </div>
-  </section>;
-}
-
-function DemoGuides({ categories }: Readonly<{ categories: PublicCategory[] }>) {
-  if (process.env.NODE_ENV === 'production') return null;
+function CollectionLinks({ categories }: Readonly<{ categories: PublicCategory[] }>) {
   return <section aria-labelledby="guides-title" className="home-guides">
     <div className="storefront-shell">
       <div className="home-category-links" aria-label="Danh mục nổi bật">{categories.slice(0, 4).map((category) => <Link key={category.id} href={`/products?categoryId=${encodeURIComponent(category.id)}`}>{category.name.replace('Local Demo · ', '')}</Link>)}</div>
-      <SectionHeading id="guides-title" title="From Our Articles" centered />
-      <article className="home-article-card"><span>Development preview</span><h3>Desk mat size guide</h3><p>Nội dung editorial sẽ hiển thị khi nguồn bài viết thật được kết nối.</p><Link href="/products">Mở catalog <ArrowRight className="h-4 w-4" aria-hidden="true" /></Link></article>
-      <Link href="/products" className="home-article-all">View all articles <ArrowRight className="h-4 w-4" aria-hidden="true" /></Link>
+      <SectionHeading id="guides-title" title="Explore the collection" body="Browse the available designs and choose the desk mat that fits your setup." centered />
+      <Link href="/products" className="home-button home-button--solid">Browse all designs <ArrowRight className="h-4 w-4" aria-hidden="true" /></Link>
     </div>
   </section>;
 }
 
 function Benefits() {
-  return <section aria-labelledby="benefits-title" className="home-benefits"><div className="storefront-shell"><h2 id="benefits-title" className="sr-only">Thông tin storefront</h2><div className="home-benefit-grid"><div><span>Ordering</span><strong>Information pending</strong><p>Order details will be shown when confirmed.</p></div><div><span>Customization</span><strong>Information pending</strong><p>Customization details will be shown when confirmed.</p></div><div><span>Product details</span><strong>Information pending</strong><p>Product specifications will be shown when confirmed.</p></div><div><span>Support</span><strong>Information pending</strong><p>Support information will be shown when confirmed.</p></div></div></div></section>;
+  return <section aria-labelledby="benefits-title" className="home-benefits"><div className="storefront-shell"><h2 id="benefits-title" className="sr-only">How the storefront works</h2><div className="home-benefit-grid"><div><span>Catalog</span><strong>Browse available designs</strong><p>Explore the current collection before choosing a product.</p></div><div><span>Customization</span><strong>Upload your own image</strong><p>Start a custom design from the product workflow.</p></div><div><span>Product options</span><strong>Choose your size</strong><p>Review the options available for each catalog item.</p></div><div><span>Checkout</span><strong>Guest checkout available</strong><p>You can place an order without creating an account.</p></div></div></div></section>;
 }
 
 function WaveSeparator({ variant }: Readonly<{ variant: 'light' | 'dark' }>) {
@@ -125,7 +112,7 @@ export default async function CustomerHomePage() {
 
   return <div className="min-h-screen bg-paper text-ink"><a href="#main-content" className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:bg-ink focus:px-4 focus:py-3 focus:text-sm focus:font-semibold focus:text-white">Bỏ qua đến nội dung</a><StorefrontHeader active="home" categories={categories.ok ? categories.data : []} />
     <main id="main-content">
-      <section aria-labelledby="hero-title" className="home-hero"><div className="home-hero-copy"><h1 id="hero-title" className="home-display">Create your own custom desk mat.</h1><p>From your own image to a desk mat made for your setup. Choose a design from the catalog or start with your own image.</p></div><HeroCrossfade /></section>
+      <section aria-labelledby="hero-title" className="home-hero"><div className="home-hero-copy"><h1 id="hero-title" className="home-display">Create your own custom desk mat.</h1><p>Choose from six sizes and preview your own image before ordering.</p></div><HeroCrossfade /></section>
 
       <section id="custom-deskmat" aria-labelledby="custom-title" className="home-custom"><div className="storefront-shell"><SectionHeading id="custom-title" title="Create a custom desk mat" body="Upload your image, adjust the crop in the preview on your phone or computer, and review the details for your selected catalog item." centered /><div className="home-custom-actions"><Link href="/products" className="home-button home-button--solid">Create a custom desk mat</Link><Link href="/products" className="home-text-link">Compare sizes</Link><Link href="/products" className="home-text-link">Browse Catalog</Link></div></div></section>
 
@@ -133,9 +120,7 @@ export default async function CustomerHomePage() {
 
       <section aria-labelledby="designs-title" className="home-designs"><div className="storefront-shell"><SectionHeading id="designs-title" title="Popular Designs" centered /><div className="home-section-actions"><Link href="/products" className="home-button">Browse Catalog</Link><Link href="/products" className="home-button home-button--solid">Create Your Own</Link></div>{catalog.length > 0 ? <DesignRail products={catalog.slice(0, 20)} /> : <CatalogStatus result={products} />}</div></section>
 
-      <DemoReviews products={catalog} />
-
-      <DemoGuides categories={categories.ok ? categories.data : []} />
+      <CollectionLinks categories={categories.ok ? categories.data : []} />
 
       <section aria-labelledby="setup-title" className="home-battlestation"><div className="storefront-shell"><SectionHeading id="setup-title" title="The perfect addition to any battlestation" centered /><div className="home-section-actions"><Link href="/products" className="home-button home-button--dark">Browse Catalog</Link><Link href="/products" className="home-button home-button--dark">Create Your Own</Link></div><div className="home-battlestation-image"><Image src={HERO_IMAGE} alt="Original desk setup with a wide custom desk mat" fill sizes="100vw" className="object-cover" /></div></div></section>
 

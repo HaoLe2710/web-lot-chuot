@@ -1,42 +1,18 @@
-'use client';
-
 import Image from 'next/image';
-import { useEffect, useState } from 'react';
 
-const HERO_SCROLL_THRESHOLD = 150;
-
-const layers = [
-  {
-    src: '/storefront-assets/hero-v3.webp',
-    alt: 'Original desktop setup with monitor, keyboard, mouse and a wide desk mat',
-    className: 'home-hero-layer home-hero-layer--monitor',
-  },
-  {
-    src: '/storefront-assets/hero-v5-waves.webp',
-    alt: '',
-    className: 'home-hero-layer home-hero-layer--eye',
-  },
-  {
-    src: '/storefront-assets/hero-v5-bands.webp',
-    alt: '',
-    className: 'home-hero-layer home-hero-layer--moody',
-  },
-] as const;
-
+/**
+ * The homepage uses the supplied photorealistic composition as a flat hero
+ * asset. Interactive WebGL remains available to the product customizers.
+ */
 export function HeroCrossfade() {
-  const [scrolled, setScrolled] = useState(false);
-
-  useEffect(() => {
-    const update = () => setScrolled(window.scrollY >= HERO_SCROLL_THRESHOLD);
-    update();
-    window.addEventListener('scroll', update, { passive: true });
-    return () => window.removeEventListener('scroll', update);
-  }, []);
-
-  return <div className="home-hero-image" data-scrolled={scrolled}>
-    {layers.map((layer, index) => <div key={layer.src} className={layer.className}>
-      <Image src={layer.src} alt={layer.alt} fill sizes="100vw" priority={index < 2} className="object-cover" />
-    </div>)}
-    <span className="sr-only">Hero artwork changes after scrolling past the introduction.</span>
+  return <div className="home-hero-image home-hero-scene" data-hero-asset="photorealistic">
+    <Image
+      src="/storefront-assets/hero-desk-setup.png"
+      alt="Ultrawide monitor, mechanical keyboard, mouse and custom desk mat on a studio desk"
+      fill
+      sizes="(max-width: 767px) 100vw, 92vw"
+      priority
+      className="home-hero-flat-image"
+    />
   </div>;
 }

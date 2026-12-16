@@ -69,3 +69,66 @@ test('local demo catalog visual QA uses real API data at required viewports', as
     }
   }
 });
+
+test('hero copy remains above overlapping artwork at every supported viewport', async ({ page }) => {
+  const viewports = [
+    { width: 1920, height: 1080 },
+    { width: 1440, height: 900 },
+    { width: 1440, height: 800 },
+    { width: 1280, height: 720 },
+    { width: 900, height: 800 },
+    { width: 768, height: 1024 },
+    { width: 390, height: 844 },
+    { width: 375, height: 812 },
+  ];
+
+  await page.goto('/');
+  for (const viewport of viewports) {
+    await page.setViewportSize(viewport);
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const result = await page.evaluate(() => {
+      const copy = document.querySelector<HTMLElement>('.home-hero-copy');
+      const heading = document.querySelector<HTMLElement>('.home-hero-copy h1');
+      const description = document.querySelector<HTMLElement>('.home-hero-copy p');
+      const artwork = document.querySelector<HTMLElement>('.home-hero-image');
+      if (!copy || !heading || !description || !artwork) return { missing: true };
+
+      const copyRect = copy.getBoundingClientRect();
+      const headingRect = heading.getBoundingClientRect();
+      const descriptionRect = description.getBoundingClientRect();
+      const artworkRect = artwork.getBoundingClientRect();
+      const overlapTop = Math.max(copyRect.top, artworkRect.top);
+      const overlapBottom = Math.min(copyRect.bottom, artworkRect.bottom);
+      const samples = [];
+      if (overlapBottom > overlapTop) {
+        for (let y = overlapTop + 1; y < overlapBottom; y += Math.max(1, (overlapBottom - overlapTop) / 5)) {
+          const stack = document.elementsFromPoint(window.innerWidth / 2, y);
+          const copyIndex = stack.findIndex((element) => element === copy || element.closest('.home-hero-copy') === copy);
+          const artworkIndex = stack.findIndex((element) => element === artwork || element.closest('.home-hero-image') === artwork);
+          samples.push({ y, copyIndex, artworkIndex });
+        }
+      }
+
+      return {
+        missing: false,
+        headingVisible: headingRect.top >= copyRect.top && headingRect.bottom <= copyRect.bottom,
+        descriptionVisible: descriptionRect.top >= copyRect.top && descriptionRect.bottom <= copyRect.bottom,
+        noHorizontalOverflow: document.documentElement.scrollWidth <= window.innerWidth,
+        artworkZIndex: getComputedStyle(artwork).zIndex,
+        samples,
+      };
+    });
+
+    expect(result.missing, `Hero elements are missing at ${viewport.width}x${viewport.height}`).toBe(false);
+    expect(result.headingVisible, `Hero heading is clipped at ${viewport.width}x${viewport.height}`).toBe(true);
+    expect(result.descriptionVisible, `Hero description is clipped at ${viewport.width}x${viewport.height}`).toBe(true);
+    expect(result.noHorizontalOverflow, `Hero overflows horizontally at ${viewport.width}x${viewport.height}`).toBe(true);
+    expect(result.artworkZIndex, `Hero artwork must establish a lower stacking context at ${viewport.width}x${viewport.height}`).toBe('1');
+    for (const sample of result.samples) {
+      if (sample.artworkIndex !== -1) {
+        expect(sample.copyIndex, `Hero copy is behind artwork at ${viewport.width}x${viewport.height}, y=${sample.y}`).toBeGreaterThanOrEqual(0);
+        expect(sample.copyIndex, `Hero artwork covers copy at ${viewport.width}x${viewport.height}, y=${sample.y}`).toBeLessThan(sample.artworkIndex);
+      }
+    }
+  }
+});

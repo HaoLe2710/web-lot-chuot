@@ -1,0 +1,112 @@
+{
+  "scope": "frontend/customer",
+  "reference": "https://deskmat.io/",
+  "capturedAt": "2026-12-04",
+  "implementationRevision": "V5",
+  "status": "visual-and-motion-approval-pending",
+  "principles": [
+    "Implement only motion observed in the live reference.",
+    "Do not add generic scroll reveal, parallax, or global smooth scrolling.",
+    "Do not copy the reference cookie or chat overlays into the local storefront."
+  ],
+  "observed": {
+    "scroll": {
+      "documentScrollBehavior": "auto",
+      "scrollLinkedReveal": false,
+      "sectionHeadings": "opacity: 1 and transform: none at sampled scroll positions"
+    },
+    "menu": {
+      "desktop": {
+        "position": "fixed",
+        "top": "20px",
+        "right": "20px",
+        "size": "80x80px",
+        "border": "4px solid #e3e3e3",
+        "borderRadius": "13px"
+      },
+      "mobile": {
+        "position": "fixed",
+        "top": "10px",
+        "right": "10px",
+        "size": "80x80px"
+      },
+      "openPanel": {
+        "width": "300px",
+        "desktopTop": "20px",
+        "mobileTop": "10px",
+        "bodyScrollLock": false,
+        "observedInteraction": "panel appears without a generic entrance animation"
+      },
+      "localBehavior": [
+        "Escape closes the menu",
+        "Pointer down outside closes the menu",
+        "First link receives focus when the menu opens",
+        "Real local routes and categories are preserved; reference-only routes are not fabricated"
+      ]
+    },
+    "popularDesignsRail": {
+      "rows": 3,
+      "itemsPerRow": 20,
+      "desktop": {
+        "tileApproximation": "400x178px",
+        "gap": "20px",
+        "duration": "60s",
+        "timing": "linear",
+        "iteration": "infinite",
+        "direction": "alternate",
+        "delays": ["0s", "1s", "2s"],
+        "motion": "margin-left: 0px to -6990px"
+      },
+      "mobile": {
+        "tileApproximation": "350px wide",
+        "gap": "10px",
+        "duration": "180s",
+        "timing": "linear",
+        "iteration": "infinite",
+        "direction": "alternate",
+        "delays": ["0s", "3s", "6s"],
+        "motion": "margin-left: 0px to -6860px"
+      },
+      "localImplementation": "CSS keyframes home-rail-desktop and home-rail-mobile"
+    },
+    "productHover": {
+      "referenceTransform": "none",
+      "localTransform": "none",
+      "note": "The local product image scale hover was removed after the live reference audit."
+    },
+    "hero": {
+      "reference": "Three layers: monitor_desk always visible; eye visible before scroll threshold; moody visible after scroll threshold",
+      "trigger": "window.scrollY >= 150px",
+      "transition": "opacity 250ms ease",
+      "delays": {
+        "eyeBeforeToAfter": "250ms",
+        "moodyAfterToBefore": "250ms"
+      },
+      "interval": "none",
+      "loop": false,
+      "desktopAndMobile": "same trigger and transition behavior",
+      "local": "Three original local layers with fixed geometry and scroll-triggered opacity",
+      "assets": ["hero-v3.png", "hero-v5-waves.png", "hero-v5-bands.png"],
+      "status": "implemented",
+      "reducedMotion": "transitions disabled"
+    },
+    "typography": {
+      "referenceFamily": "Alata",
+      "localFamily": "Alata self-hosted from Google Fonts distribution",
+      "license": "SIL Open Font License 1.1",
+      "vietnameseGlyphCheck": true,
+      "heroHeading": "calc(30px + 1vw), weight 800, normal line-height, 50px top padding",
+      "sectionHeadingLineHeight": "1.2"
+    }
+  },
+  "verification": {
+    "viewports": [1920, 1440, 768, 390, 375],
+    "reducedMotion": "CSS animation duration is reduced to 0.01ms",
+    "artifacts": [
+      "/tmp/deskmat-v5-side-by-side-1440.png",
+      "/tmp/deskmat-v5-side-by-side-390.png",
+      "/tmp/deskmat-v5-motion-frames/1440-00s-side-by-side.png",
+      "/tmp/deskmat-v5-motion-frames/390-00s-side-by-side.png"
+    ]
+  }
+}
