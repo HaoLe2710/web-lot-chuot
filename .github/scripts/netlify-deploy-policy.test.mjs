@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   classifyChangedPaths,
@@ -225,3 +227,15 @@ test('a failed quality job cannot produce deploy targets', () => {
   assert.equal(targets.deployCustomer, false);
   assert.equal(targets.deployAdmin, false);
 });
+
+for (const site of ['admin', 'customer']) {
+  test(`${site} builds PR previews and skips automatic branch builds`, () => {
+    const file = new URL(`../../frontend/${site}/netlify.toml`, import.meta.url);
+    const command = readFileSync(file, 'utf8').match(/^\s*ignore\s*=\s*'([^']+)'/m)?.[1];
+    assert.ok(command);
+    for (const context of ['deploy-preview', 'production', 'branch-deploy', '']) {
+      const result = spawnSync('sh', ['-c', command], { env: { CONTEXT: context } });
+      assert.equal(result.status, context === 'deploy-preview' ? 1 : 0, context);
+    }
+  });
+}
