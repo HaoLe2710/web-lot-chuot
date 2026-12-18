@@ -1,0 +1,138 @@
+# Infrastructure migration assessment — current state
+
+**Review date:** 2026-12-17
+**Repository:** `HaoLe2710/web-lot-chuot`
+**Assessment snapshot:** branch `feature/cart-checkout-order-management`, HEAD `44d4e5de510cc1aecf11934a36095306b929dd53`
+**Remote snapshot:** local `origin/dev` ref matched that SHA when recorded on 2026-12-17.
+**Result at snapshot time:** evidence inventory only. No migration, cloud resource, secret, deployment, application source or Customer file was changed during that assessment.
+
+## Evidence labels
+
+- **CONFIRMED DECISION** means the project owner approved the target direction.
+- **SOURCE IMPLEMENTED** means the checked-out code/config contains the behavior.
+- **LOCAL VERIFIED** means a prior report records a local test or build. This review did not rerun it.
+- **CLOUD VERIFIED** means a dated provider or workflow observation proves the stated operation.
+- **DEPLOYED** applies only to a specific provider deployment and commit observed in evidence.
+- **PROPOSED** means a future configuration choice for operator review.
+- **PENDING MIGRATION**, **NOT VERIFIED**, **HISTORICAL**, and **SUPERSEDED** describe uncertainty or prior state. Source presence alone does not establish runtime state.
+
+## Repository and knowledge baseline
+
+| Check | Observation |
+|---|---|
+| Branch and HEAD | `feature/cart-checkout-order-management` at `44d4e5de510cc1aecf11934a36095306b929dd53`. |
+| Local base comparison | The local `origin/dev` ref has the same SHA. No tracked source diff exists between local HEAD and that ref. Remote freshness was not refreshed. |
+| Pre-existing working-tree content | Untracked `.agents/`, `docs/reviews/`, and `skills-lock.json`. Preserved without edits. The local Hallmark and design-taste skills remain outside this assessment's changes. |
+| Current architecture documents | No canonical `docs/ARCHITECTURE.md`, `docs/PROJECT_STATUS.md`, `docs/ROADMAP.md`, `docs/README.md`, or infrastructure ADR existed at review start. `docs/reviews/05-findings-and-roadmap.md` is an untracked review artifact and was preserved. |
+| Scope confirmation | Read-only infrastructure assessment and knowledge refresh. No application behavior, Customer source, workflow, secrets, provider resources, DNS, or database data was changed. |
+
+## AS-IS architecture
+
+The repository contains a pnpm workspace with a Fastify API, separate Next.js Admin and Customer apps, and a shared frontend contracts package. Provider configuration in Git and dated deploy evidence are distinct. A provider deployment observation does not establish today's runtime health.
+
+```mermaid
+flowchart LR
+  Dev[Developer workspace] --> Git[GitHub repository, dev]
+  Git --> Actions[GitHub Actions quality and deploy policy]
+  Actions -->|exact SHA, last Admin and Customer evidence| Netlify[Netlify Admin and Customer]
+  Actions -->|exact SHA, last Backend evidence| Hostless[Hostless Fastify API]
+  Admin[Browser] --> AdminWeb[Netlify Admin Next.js]
+  AdminWeb -->|same-origin BFF| Hostless
+  Customer[Browser] --> CustomerWeb[Netlify Customer Next.js]
+  CustomerWeb -->|server-rendered catalog fetch| Hostless
+  Hostless -->|PostgreSQL TLS, current credentials and grants unverified| Aiven[Aiven PostgreSQL Dev]
+  Hostless -->|product and customer media| Cloudinary[Cloudinary]
+  AdminWeb --> Contracts[Shared generated OpenAPI TypeScript package]
+  CustomerWeb --> Contracts
+  Hostless --> Contracts
+```
+
+### Runtime and trust boundaries
+
+| Component | Current provider and runtime evidence | Network and identity boundary | Status |
+|---|---|---|---|
+| API | Hostless Docker service. Repository workflow names `web-lot-chuot-api-dev`. `backend/Dockerfile` binds the image to Node 22 and starts `node dist/src/main.js`. | Public HTTPS API under `/api/v1`, API process connects to PostgreSQL using `pg`. Customer/Admin origins are validated by API configuration and commerce routes. | Last exact backend deployment evidence is from 2026-12-01 at commit `2df513db6a48f7fdc57142e9548abc8744a917f0`. Current Hostless availability and readiness were not queried. |
+| Database | Aiven PostgreSQL Dev is the configured provider in current AGENTS, `.env.example`, and historical setup reports. | Current runtime, migration, and queue role grants are not visible from source. DBX read-only table inventory failed at DNS resolution before connecting. No credentials or data were exposed. | Aiven is the documented current provider. Live version, size, migration ledger, roles, extensions, and data are **NOT VERIFIED** in this review. |
+| Admin | Netlify Next.js app. Current CI posts a build hook, then polls Netlify for a published deployment at the expected commit and branch. | Same-origin `/api/v1/...` Next route proxies to Fastify with `cache: no-store`, origin/CSRF checks, cookies, and `Idempotency-Key` forwarding where applicable. It uses a 10-second upstream timeout. | GitHub Actions run `49851918111`, attempt 4, recorded successful Admin deployment of exact SHA `44d4e5de510cc1aecf11934a36095306b929dd53`, state `ready`, on 2026-12-16. This is dated deployment evidence, not a 2026-12-17 browser check. |
+| Customer | Netlify Next.js app. Current CI has a separate target policy and deploy verification. | Customer server-rendered catalog code calls the API with `NEXT_PUBLIC_API_BASE_URL`. No Customer `src/app/api` BFF route exists. Guest cart/checkout integration requirements are recorded in the Customer handoff document. | GitHub Actions run `49851918111`, attempt 4, recorded successful Customer deployment of exact SHA `44d4e5de510cc1aecf11934a36095306b929dd53`, state `ready`, on 2026-12-16. Current live browser behavior is **NOT VERIFIED**. |
+| Media | Cloudinary SDK adapter in Core and backend environment template. | API owns media authorization and Cloudinary credentials. Customer originals require private access handling. | Provider choice is current and remains the target. Real uploads and private access are not established by this infrastructure review. |
+| Queue | `pg-boss` adapter uses a `pgboss` schema and a separate `src/worker.ts` entrypoint. The current worker's business handler registrations are empty. | Worker requires `QUEUE_DATABASE_URL` in production and checks that the `pgboss` schema/permissions exist. | Foundation is **SOURCE IMPLEMENTED**. No business handlers require an always-on worker today. Runtime deployment and schema are **NOT VERIFIED**. |
+| Contracts | Fastify route schemas produce OpenAPI, with generated types in `frontend/global`. | Admin and Customer share contract package imports. No frontend should connect directly to PostgreSQL. | **SOURCE IMPLEMENTED**. Generation was not rerun during this task. |
+
+### CI and deployment evidence
+
+`.github/workflows/ci.yml` currently selects Netlify Customer/Admin and Hostless Backend targets separately. It runs quality gates, target policy scripts, concurrency groups, exact-SHA checks and provider deployment verification. Frontend deploy jobs are gated on backend deploy readiness when the backend is selected.
+
+- [Latest recorded Dev workflow, run 49851918111](https://github.com/HaoLe2710/web-lot-chuot/actions/runs/49851918111): quality passed. The Customer and Admin jobs deployed and verified published exact commit `44d4e5de510cc1aecf11934a36095306b929dd53`. The Backend job was skipped because its target policy found no required Backend deployment.
+- [Latest recorded Backend deployment workflow, run 46680959901](https://github.com/HaoLe2710/web-lot-chuot/actions/runs/46680959901): the Hostless service was reported ready at commit `2df513db6a48f7fdc57142e9548abc8744a917f0` on 2026-12-01. Subsequent checked-out changes did not alter Backend runtime source, migrations, or Dockerfile, though scripts, fixtures, manifests, and lockfile did change.
+- Workflows do not apply database migrations or provision application permissions automatically. Keep migration and role provisioning as separately reviewed operator tasks.
+- Historical reports [Hostless_Dev_CICD_Report.md](../Hostless_Dev_CICD_Report.md) and [Netlify_Dev_CICD_Report.md](../Netlify_Dev_CICD_Report.md) remain valid evidence for their original dates. Newer workflow verification behavior supersedes older statements that a build-hook acknowledgement alone was the last deployment check.
+
+## Source and environment inventory
+
+| Area | Source evidence | Current configuration names | Notes |
+|---|---|---|---|
+| Workspace | Root `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml` | `pnpm@11.9.0`, Node `>=22.18.0`, pnpm `>=11.0.0` | Packages are Backend, Customer, Admin, Global. |
+| API runtime | `backend/package.json`, `backend/Dockerfile` | `NODE_ENV`, `HOST`, `PORT`, `LOG_LEVEL` | Backend image uses Node 22 Bookworm Slim, pnpm 11.9.0, root build context, `USER node`, port 4000. |
+| PostgreSQL | `backend/src/config.ts`, `backend/core/database/tls.ts`, `backend/core/database/client.ts` | `DATABASE_URL`, `QUEUE_DATABASE_URL`, `PG_POOL_MAX`, `DATABASE_SSL_CA_PATH`, `DATABASE_SSL_CA_BASE64` | The code enforces a TLS-marked URL and strict certificate validation. Default CA path and diagnostics still name Aiven. Base64 CA input is suitable for an ephemeral container when populated with the target provider CA. |
+| Names found only in documentation | `backend/AGENTS.md` | `DATABASE_DIRECT_URL` | The checked-out config and env example do not read this variable. |
+| Not currently implemented | no source reference in config | `DATABASE_MIGRATION_URL` | A distinct migration credential can be considered in implementation. It needs a code/config change and explicit test. |
+| API application | `backend/.env.example` and config | `AUTH_JWT_SECRET`, `CUSTOMER_ORIGIN`, `ADMIN_ORIGIN`, Cloudinary settings, product media settings, checkout policy settings | Do not copy values into reports or public frontend variables. No secret values were read. |
+| Admin server API | `frontend/admin/src/app/api/v1/[...path]/route.ts` | `API_BASE_URL`, fallback `NEXT_PUBLIC_API_BASE_URL` | `API_BASE_URL` is the server-only preferred binding. Existing example documents only `NEXT_PUBLIC_API_BASE_URL`. |
+| Customer server catalog | `frontend/customer/src/lib/catalog.ts` | `NEXT_PUBLIC_API_BASE_URL` | This value is read during server-side fetch in current source. Customer configuration and implementation remain owned by its active contributor. |
+
+## Implemented modules versus acceptance
+
+Source exists for Identity/RBAC, Catalog/Metadata/Product Types/Categories, Inventory V2, Product Media, stock movements/reservations, Guest Cart, Checkout, Order Management, Admin, queue adapter, OpenAPI, and generated frontend contracts. This is implementation evidence. End-to-end acceptance is incomplete.
+
+- Catalog/Inventory V2 report documents migration `0002` applied to Aiven Dev after approval. That report records local tests and a partial historical Dev check, while full Admin/Customer acceptance remained incomplete.
+- Cart/Checkout/Orders report gives **NO-GO** for full stabilization acceptance. Real PostgreSQL transaction/concurrency tests and browser E2E were not run under the documented no-Docker/no-smoke-test instruction.
+- Checkout is fail-closed in the latest acceptance report: `checkoutAvailable=false`, no payment methods. COD, payment, shipping, tax, cancellation, and order/stock expiry policies remain unapproved or unimplemented as documented there.
+- Migration `0003` is present in the checked-out source and journal. The checkout report says it had not been applied by that acceptance review. Current live migration state is **NOT VERIFIED**.
+- The worker has no business handler registrations. Reservation expiry cannot be claimed as automated.
+- Product Media exists. A production artwork renderer, verified print specs, DPI/bleed/color guarantees, and private-original runtime verification are not established here.
+- Customer Auth, payment integration/reconciliation, production/fulfillment, and Customer API integration must not be represented as complete.
+
+## Cloud and database observations
+
+One permitted DBX read-only table-list attempt against the configured `web-lot-chuot-db` connection failed with DNS resolution error `No such host is known` before database connection. No SQL, table content, migration, role, or credential inspection occurred. No further DB attempt was made.
+
+As a result, record the following as **NOT VERIFIED** until a separately authorized and functioning read-only path exists:
+
+- Current Aiven PostgreSQL version, storage use, schema metadata, installed extensions, collation/encoding/time zone, actual grants, owners, row counts, and latest migration ledger.
+- Whether source migration `0003` is applied in Aiven Dev after the date of the acceptance report.
+- Supabase project creation version, account Free-tier eligibility in Singapore, custom-role setup, pooler host/username, and runtime connection reachability.
+- Current Hostless liveness/readiness and current Netlify browser behavior.
+
+The latest recorded Aiven major version in historical setup evidence is PostgreSQL 18.7. The Supabase upgrade documentation reviewed on 2026-12-17 centers its current managed upgrade guidance on PostgreSQL 15 and 17, creating a possible major-version downgrade. Confirm the actual target project's version in its dashboard before selecting a restore path. Treat PostgreSQL version and data footprint as cutover gates.
+
+## Confirmed target direction
+
+| Concern | Current | Owner-confirmed Dev target | Status |
+|---|---|---|---|
+| API | Hostless | Render Free Web Service, Docker | **CONFIRMED DECISION**, feature-branch configuration published; service pending Dashboard checks |
+| PostgreSQL | Aiven Dev | Supabase Free PostgreSQL, Singapore if account and plan offer it | **CONFIRMED DECISION**, fresh schema and runtime role initialized; Aiven route unchanged |
+| Admin | Netlify | Cloudflare Workers | **CONFIRMED DECISION**, adapter and runtime fit need a spike |
+| Customer | Netlify | Cloudflare Workers | **CONFIRMED DECISION**, owner handoff and compatibility test required |
+| Media | Cloudinary | Cloudinary | Continues unchanged |
+| CI/CD | GitHub Actions | GitHub Actions, target/deploy steps to be redesigned | Continues, implementation pending |
+
+The Dev target is only partly implemented. Supabase schema and runtime setup are verified in the later execution updates. Render and Cloudflare services have not been deployed. The $0/month goal is conditional on provider plan eligibility, actual quotas, and no paid overage. It is a Dev-only operating choice, not a Production SLA.
+
+## Read-only test boundary
+
+This task ran source/config/documentation inspection and read official provider documentation. It did not run Docker, builds, migrations, SQL fixtures, cloud smoke tests, load tests, secret changes, deployments, or writes. Existing task-specific guidance says PostgreSQL integration assertions and browser smoke tests remain not run until authorized conditions are available.
+
+Related assessment: [final readiness report](08-final-readiness-report.md), [architecture](../../ARCHITECTURE.md), [project status](../../PROJECT_STATUS.md).
+
+## Owner update — 2026-12-18
+
+The evidence and provider observations above describe the 2026-12-17 assessment snapshot. The project owner has since confirmed fresh Supabase initialization with no Aiven data transfer. The previous Aiven DBX DNS failure and unknown Aiven `0003` state remain historical evidence but are not blockers for the fresh target. Aiven remains unchanged.
+
+Local source preparation now adds the Admin BFF readiness endpoint, bounded read-only reconnect flow, independent configurable timeouts, and cookie-preserving transient refresh errors. Backend TLS diagnostics are provider-neutral and the initial `PG_POOL_MAX` example is 3. These changes have not been deployed. The current Supabase project/version, Render service, Admin Worker, CI/CD changes and Customer migration remain unverified or unimplemented. See the updated [fresh Supabase assessment](03-supabase-migration-assessment.md), [runbook](06-execution-and-cutover-runbook.md), and [final readiness report](08-final-readiness-report.md).
+
+## Execution update — 2026-12-18
+
+The later initialization confirmed Supabase project `onthsnzokuzripifahpx` at PostgreSQL 17.12 through the Singapore Session Pooler. Migrations `0000`–`0003`, Admin/RBAC bootstrap and `pod_runtime` provisioning are verified. The API-role table grants were removed, and four migration constraints were validated without editing the migration. Runtime checks and 7 PostgreSQL business integration tests passed. The client-to-pooler TLS connection is strictly verified. `pg_stat_ssl` reports the pooler-to-PostgreSQL leg as unencrypted, and no cloud setting was changed. Aiven remains untouched. Render deployment, provider cutover, Customer and CI/CD work remain pending. Detailed evidence is recorded in the [Supabase assessment](03-supabase-migration-assessment.md), [execution runbook](06-execution-and-cutover-runbook.md), and [readiness report](08-final-readiness-report.md).
+
+The reviewed Backend and Admin changes, Render Docker configuration and updated project knowledge are now published to `origin/feature/cart-checkout-order-management`. `origin/dev` remains at the assessment base. No merge or push to `dev` occurred. Render service inventory, Free/Singapore eligibility, the Dashboard SSL-enforcement setting and Data API setting remain unverified. No Render resource or deployment was created, and no Supabase cloud setting changed.

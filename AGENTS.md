@@ -36,7 +36,7 @@ Use a confirmed library **only where its feature requires it**. Do not install a
 
 - **Node.js + Fastify + TypeScript Strict + pnpm**.
 - **REST `/api/v1` + TypeBox/JSON Schema + generated OpenAPI**; consistent success envelopes and RFC 9457 Problem Details for errors.
-- **Drizzle ORM + Drizzle Kit + node-postgres (`pg`)**. Development DB: **Aiven PostgreSQL**. Future production direction: self-hosted PostgreSQL on a VPS (not a current Dev deployment task).
+- **Drizzle ORM + Drizzle Kit + node-postgres (`pg`)**. Current Dev database: **Aiven PostgreSQL**. Owner-confirmed Dev target: **Supabase Free PostgreSQL**, migration pending. Future Production direction remains separate and unchanged.
 - **Core-Centric Modular Monolith**, **not Microservices**. Core owns entity/Drizzle schemas, repository contracts/implementations, CRUD primitives, transaction boundaries, shared infrastructure adapters and contracts. Domain-specific use cases remain in their business modules.
 - **Explicit constructor/factory DI + Composition Root**; no DI container without demonstrated need.
 - Entity identifiers: **centrally generated NanoID, 18 Base58 random characters with controlled prefix** (e.g. `prd_`, `ord_`, `usr_`, `med_`, `dsn_`); generally the PK for business entities. SKU, order number, slug and authentication token are separate identifiers.
@@ -61,7 +61,30 @@ backend/
 
 Treat these as known directory **names**, not proof that any implementation or feature is complete. In particular, `facility`'s responsibility must be inspected, not guessed. Do not rename/migrate directories or introduce extra top-level modules without a task-specific need and repository inspection.
 
-## 4. Global ownership and integration rules
+## 4. Dev infrastructure baseline — CONFIRMED DIRECTION, MIGRATION PENDING
+
+| Concern | Current Dev provider | Confirmed Dev target | Status |
+|---|---|---|---|
+| Backend hosting | Hostless | Render Free Web Service, preferably Singapore when account and plan eligibility allow | Planned. No target service provisioned. |
+| PostgreSQL | Aiven remains the current deployed Dev database | Fresh Supabase Free PostgreSQL project, preferably Singapore when eligible | Schema initialized and runtime role verified. Backend provider cutover remains pending. Do not copy Aiven data or reset Aiven. |
+| Admin and Customer hosting | Netlify | Separate Cloudflare Workers | Planned. No Worker adapter selected or deployed. |
+| Media | Cloudinary | Cloudinary | Retained. |
+| CI/CD | GitHub Actions | GitHub Actions with new deployment targets | Planned. Existing workflows remain active until separately implemented and accepted. |
+
+- These provider decisions apply to **Dev only**. They do not approve Production infrastructure, domains, DNS changes, resources, credentials, migrations or deployments.
+- **Migration status: SUPABASE DATABASE INITIALIZED / PROVIDER CUTOVER PENDING.** Supabase schema, Admin/RBAC bootstrap, `pod_runtime`, strict client TLS and local Backend readiness are verified. Hostless/Aiven remain the current deployed API/database path until separately authorized Render deployment and acceptance.
+- The target cost is $0/month **within each provider's Free limits**. Quotas, suspension, sleep, account eligibility, and any paid overage must be reviewed before implementation. This is not a Production SLA.
+- Keep Next.js, React, TypeScript, pnpm, Fastify, Node.js, Drizzle, `pg`, PostgreSQL, custom JWT/RBAC, Cloudinary, OpenAPI, Vitest, and the `pg-boss` foundation. Supabase is PostgreSQL hosting only.
+- Do not introduce Supabase Auth/SDK/Storage, frontend database access, Hono, Cloudflare Backend, D1, R2, microservices, or a replacement ORM/database as part of this target.
+- Initialize a new Supabase project from the versioned Drizzle migrations after confirming its exact PostgreSQL version. Keep Aiven untouched. Do not use `drizzle-kit push` or modify migration files already applied elsewhere.
+- Dev database logins are limited to Supabase `postgres` for setup/migrations/bootstrap/seeding and restricted `pod_runtime` for Fastify. Do not use `postgres` in Render runtime. Do not add `pod_migrator` or `pod_queue` for this phase. Disable the Supabase Data API if it is unused.
+- Use Supabase Shared Session Pooler for Render's persistent `pg.Pool` when IPv6 connectivity is unverified. Keep strict TLS/hostname verification and start with `PG_POOL_MAX=3` if measurements support it.
+- Render Free sleep is accepted for Dev. Admin checks `/api/v1/health/ready` on entry and performs bounded, read-only reconnect attempts. Normal BFF requests use a separate configurable timeout. Network errors must not be presented as business rejection or clear a session. Do not automatically retry side-effect mutations. Preserve the existing Idempotency-Key and request body for supported idempotent commands.
+- A separate Cloudflare Cron Trigger for liveness may be proposed only after measuring cold starts and reviewing current provider policies, Free quotas, workspace instance hours, cost and benefit. It is optional, inactive by default, and requires explicit owner approval. Never add a paid Render Cron Job or backend keep-alive logic for this purpose.
+- Render deployment mechanism, TLS deployment values, Cloudflare adapter, and CI/CD changes remain subject to implementation review. No target project or service is deployed by this guidance.
+- Read [current infrastructure assessment](docs/deployment/infrastructure-migration/01-current-state-assessment.md), [final readiness](docs/deployment/infrastructure-migration/08-final-readiness-report.md), and [ADR-001](docs/decisions/ADR-001-dev-infrastructure-migration.md) before infrastructure work. Never mark a provider `DEPLOYED` from source or a merge alone.
+
+## 5. Global ownership and integration rules
 
 1. **One source of truth per concern:** FE design rules in `frontend/AGENTS.md`; BE technical/architectural rules in `backend/AGENTS.md`; cross-stack decisions and product direction here. Current explicitly approved decisions supersede obsolete provisional text in earlier prototypes or legacy files.
 2. **Core boundary:** Backend business modules call Core public ports/repositories and their own domain services, never directly import Drizzle, `pg`, Cloudinary SDK or pg-boss. Core must not import business modules. Generic CRUD must never bypass domain state transitions or authorization.
@@ -71,18 +94,18 @@ Treat these as known directory **names**, not proof that any implementation or f
 6. **Shopify boundary:** Use Shopify-native commerce where appropriate for the international channel. Ownership/sync, webhooks, currencies and fulfillment integration need approved contracts, not assumptions.
 7. **Simplicity:** Prefer the smallest correct implementation, reuse existing code, avoid premature Microservices, distributed infrastructure, duplicate abstractions, speculative documents and dependencies.
 
-## 5. Explicitly open decisions — TBD
+## 6. Explicitly open decisions — TBD
 
 - Final brand name/logo and any design values not yet approved in FE rules.
 - Detailed Product/Variant/Option/Print Template schema; pricing/promotion; inventory reservation policy and state machine; order/payment/refund/fulfillment workflows.
 - Payment and shipping providers, Shopify integration/synchronization/data ownership.
 - Physical print dimensions, bleed, safe areas, DPI thresholds, ICC/profile and production file specifications.
-- Additional caching provider, NAS details, monitoring/hosting/backup strategy and production deployment process.
+- Additional caching provider, NAS details, monitoring, Dev backup operation and Production hosting/backup/deployment process.
 - Actual repository implementation details not yet verified by source inspection.
 
 Do not interpret a **TBD** business decision as permission to choose silently. Implement approved independent work while reporting the missing decision clearly.
 
-## 6. Agent execution and evidence standard
+## 7. Agent execution and evidence standard
 
 1. Inspect actual repository source, `package.json`, `pnpm-lock.yaml`, configs and related tests before coding; **do not claim a scaffold or module exists because an AGENTS document sketches it**.
 2. Define scope, responsible module and input/output contract; keep changes targeted. No unrelated refactors or bulk formatting.

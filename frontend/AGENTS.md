@@ -1,8 +1,8 @@
 # AGENTS.md — Frontend Design & Engineering Standard | v1.3 (Confirmed Stack + Bright & Bold)
 
-> **Scope:** Frontend của website Việt Nam, UI Admin, Product Customizer chạy trong trình duyệt và giao diện Shopify quốc tế.  
-> **Decision status:** **CONFIRMED**: triết lý UX; 6 màu Vibrant Creative Studio — Bright & Bold; Frontend technology stack tại mục 4. **CONDITIONAL**: chỉ dùng các thư viện đã chốt khi tính năng cần, API client chỉ khi có OpenAPI thực, Shopify App Extension chỉ khi cần tích hợp. **PROPOSED**: các tiện ích bổ trợ chưa nằm trong stack được duyệt và các giá trị layout. **TBD**: tên/logo, API contracts, thông số in/sản xuất, Backend stack/DB/hạ tầng.  
-> **Placement:** Đặt file tại `frontend/AGENTS.md` trong repository; root `AGENTS.md` là file điều phối. Đọc `../AGENTS.md` trước file này. Không suy diễn lựa chọn Backend.
+> **Scope:** Frontend của website Việt Nam, UI Admin, Product Customizer chạy trong trình duyệt và giao diện Shopify quốc tế.
+> **Decision status:** **CONFIRMED**: triết lý UX, 6 màu Vibrant Creative Studio — Bright & Bold, Frontend technology stack tại mục 4, Dev hosting target Cloudflare Workers. **CONDITIONAL**: chỉ dùng các thư viện đã chốt khi tính năng cần, API client chỉ khi có OpenAPI thực, Shopify App Extension chỉ khi cần tích hợp. **PROPOSED**: các tiện ích bổ trợ chưa nằm trong stack được duyệt và các giá trị layout. **TBD**: tên/logo, business API contracts, thông số in/sản xuất, Next.js Workers adapter and app runtime compatibility. Migration remains pending.
+> **Placement:** Đặt file tại `frontend/AGENTS.md` trong repository. Root `AGENTS.md` là file điều phối. Đọc `../AGENTS.md` trước file này. Backend frameworks, data access and business boundaries remain owned by `backend/AGENTS.md`.
 
 ## 1. Design philosophy — bắt buộc
 
@@ -234,4 +234,15 @@ frontend/
 4. Mỗi thay đổi phải đáp ứng UX states, responsive, accessibility, SEO (nếu là public page) và regression tests phù hợp. Với trang có màu, kiểm tra đủ tương phản ở trạng thái bình thường/hover/focus/disabled.
 5. Handoff ngắn: đã thay đổi gì, test thực tế gì, còn rủi ro/chưa chốt gì.
 
-> Đây là tài liệu **Frontend** áp dụng cho web Việt Nam, giao diện Admin, Customizer trên trình duyệt và Shopify storefront. **Không quy định Backend framework/database/storage/architecture**; các quyết định Backend thuộc `backend/AGENTS.md` khi được chốt.
+> Đây là tài liệu **Frontend** áp dụng cho web Việt Nam, giao diện Admin, Customizer trên trình duyệt và Shopify storefront. **Không quy định Backend framework/database/storage/architecture**. Các quyết định đó thuộc `backend/AGENTS.md`. Dev provider target is documented in root `AGENTS.md`, with migration status in `docs/PROJECT_STATUS.md`.
+
+## 8. Dev hosting and Next.js Workers compatibility
+
+- Current Dev frontend provider is Netlify. The owner-confirmed Dev target is separate Cloudflare Workers for Admin and Customer. Migration remains pending until an adapter, app compatibility, account/quota and exact-SHA deployment have been verified. See [infrastructure readiness](../docs/deployment/infrastructure-migration/08-final-readiness-report.md).
+- Cloudflare currently recommends vinext for Next.js Workers and documents it as beta. Do not treat OpenNext or vinext as selected until an app-specific spike runs against the installed Next.js version and required routes.
+- Workers Free has a 10 ms CPU/request limit and 100,000 requests/day. Dynamic SSR, authentication, BFF routes and metadata need measurement. Keep cookies, Origin/CSRF, idempotency and user-specific responses isolated from shared caches.
+- Admin's same-origin BFF keeps ordinary upstream requests bounded with `ADMIN_BFF_UPSTREAM_TIMEOUT_MS` and uses a separate `ADMIN_BFF_READINESS_TIMEOUT_MS`. Admin checks the existing readiness endpoint on entry and retries only this read-only check a fixed number of times. Render Free sleep is accepted for Dev.
+- Network timeouts must be reported as service unavailability, not a business rejection or expired session. Preserve authentication cookies unless the API explicitly returns unauthorized. Never automatically retry side-effect mutations. When a supported idempotent command is manually retried, preserve its Idempotency-Key and exact request body.
+- Customer source is actively owned in parallel. Do not make Customer implementation changes without that owner's scope. Customer API/BFF integration and Worker bindings are in the infrastructure handoff report.
+- `next/image` currently uses remote Cloudinary and Customer Unsplash URLs. Confirm image sizing/cropping behavior on the chosen adapter. Do not add a paid image service or new storage provider silently.
+- Never expose database credentials, JWT signing secret, Cloudinary API secret or operator tokens in frontend bindings or client bundles. Keep `API_BASE_URL` server-side where supported. Treat `NEXT_PUBLIC_API_BASE_URL` as public build/runtime config.

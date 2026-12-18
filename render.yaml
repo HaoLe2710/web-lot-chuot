@@ -1,0 +1,40 @@
+# Draft for the approved Render Dev phase. Confirm the service is absent and
+# Free/Singapore are available in the Dashboard before creating or syncing it.
+# Never put credential values in this file.
+services:
+  - type: web
+    name: web-lot-chuot-api-dev
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: feature/cart-checkout-order-management
+    rootDir: .
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    autoDeployTrigger: off
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: "10000"
+      - key: LOG_LEVEL
+        value: info
+      - key: PG_POOL_MAX
+        value: "3"
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_SSL_CA_BASE64
+        sync: false
+      - key: AUTH_JWT_SECRET
+        generateValue: true
+      - key: CUSTOMER_ORIGIN
+        sync: false
+      - key: ADMIN_ORIGIN
+        sync: false
+      - key: CHECKOUT_COD_ENABLED
+        value: "false"
+      - key: ORDER_CANCELLATION_ENABLED
+        value: "false"
+      - key: PRODUCT_MEDIA_NAMESPACE
+        value: dev
