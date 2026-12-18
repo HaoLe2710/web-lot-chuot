@@ -43,26 +43,64 @@ async function readDeployments({ fetcher, accountId, apiToken, workerName }) {
   return payload.result.deployments;
 }
 
-function selectVerifiedDeployment(deployments, config) {
+async function readVersion({ fetcher, accountId, apiToken, workerName, versionId }) {
+  const url = `${CLOUDFLARE_API_ORIGIN}/accounts/${encodeURIComponent(accountId)}/workers/workers/${encodeURIComponent(workerName)}/versions/${encodeURIComponent(versionId)}`;
+  let response;
+  try {
+    response = await fetcher(url, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${apiToken}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(15_000),
+    });
+  } catch {
+    throw new CloudflareVerifyError('provider-api', 'Cloudflare version verification request failed before an HTTP response or timed out.');
+  }
+  if (response.status === 404) return null;
+  if (!response.ok) throw new CloudflareVerifyError('provider-api', `Cloudflare API returned HTTP ${response.status} while reading Worker version metadata.`);
+  let payload;
+  try { payload = await response.json(); } catch { throw new CloudflareVerifyError('provider-api', 'Cloudflare API returned invalid version JSON.'); }
+  if (!payload?.success || !payload?.result || typeof payload.result !== 'object') throw new CloudflareVerifyError('provider-api', 'Cloudflare API did not return Worker version metadata.');
+  return payload.result;
+}
+
+function selectActiveDeployment(deployments, config) {
+  // The REST API places the deployment actively serving traffic first. Do not
+  // search older entries because a historical matching SHA is not active state.
+  const deployment = deployments[0];
   const expectedMessage = `source-sha:${config.expectedSha}`;
-  const deployment = deployments.find((item) => {
-    if (item?.annotations?.workers_message !== expectedMessage) return false;
-    if (!/^[0-9a-f-]{36}$/i.test(item.id ?? '')) return false;
-    if (!Array.isArray(item.versions) || item.versions.length !== 1) return false;
-    if (item.versions[0]?.percentage !== 100 || !/^[0-9a-f-]{36}$/i.test(item.versions[0]?.version_id ?? '')) return false;
-    if (config.startedAt !== null) {
-      const createdAt = Date.parse(item.created_on ?? '');
-      if (!Number.isFinite(createdAt) || createdAt < config.startedAt) return false;
-    }
-    return true;
-  });
-  if (!deployment) return null;
+  if (deployment?.annotations?.['workers/message'] !== expectedMessage) return null;
+  if (!/^[0-9a-f-]{36}$/i.test(deployment.id ?? '')) return null;
+  if (!Array.isArray(deployment.versions) || deployment.versions.length !== 1) return null;
+  if (deployment.versions[0]?.percentage !== 100 || !/^[0-9a-f-]{36}$/i.test(deployment.versions[0]?.version_id ?? '')) return null;
+  if (config.startedAt !== null) {
+    const createdAt = Date.parse(deployment.created_on ?? '');
+    if (!Number.isFinite(createdAt) || createdAt < config.startedAt) return null;
+  }
   return {
     deploymentId: deployment.id,
     versionId: deployment.versions[0].version_id,
-    commit: config.expectedSha,
-    status: 'deployed',
   };
+}
+
+function hasExpectedSourceCommitBinding(version, expectedSha) {
+  const bindings = Array.isArray(version?.bindings)
+    ? version.bindings.filter((binding) => binding?.name === 'SOURCE_COMMIT_SHA')
+    : [];
+  const envBinding = version?.env?.SOURCE_COMMIT_SHA;
+  const availableBindings = [...bindings];
+  if (envBinding && !bindings.some((binding) => binding.type === envBinding.type && binding.text === envBinding.text)) {
+    availableBindings.push({ name: 'SOURCE_COMMIT_SHA', ...envBinding });
+  }
+  if (availableBindings.length === 0) return false;
+  return availableBindings.every((binding) => binding.type === 'plain_text' && binding.text === expectedSha);
+}
+
+function selectVerifiedVersion(version, deployment, config) {
+  const expectedMessage = `source-sha:${config.expectedSha}`;
+  if (version?.id !== deployment.versionId) return null;
+  if (version?.annotations?.['workers/message'] !== expectedMessage) return null;
+  if (!hasExpectedSourceCommitBinding(version, config.expectedSha)) return null;
+  return { commit: config.expectedSha, status: 'deployed', sourceCommitBindingVerified: true };
 }
 
 export async function verifyCloudflareDeployment({
@@ -85,10 +123,15 @@ export async function verifyCloudflareDeployment({
   const deadline = now() + timeoutMs;
   while (true) {
     const deployments = await readDeployments({ fetcher, ...config });
-    const result = selectVerifiedDeployment(deployments, config);
-    if (result) {
-      logger.log(`Cloudflare deployment verified: worker=${workerName} deployment_id=${result.deploymentId} version_id=${result.versionId} source_sha=${result.commit}.`);
-      return { workerName, ...result };
+    const activeDeployment = selectActiveDeployment(deployments, config);
+    if (activeDeployment) {
+      const version = await readVersion({ fetcher, ...config, versionId: activeDeployment.versionId });
+      const verifiedVersion = selectVerifiedVersion(version, activeDeployment, config);
+      if (verifiedVersion) {
+        const result = { workerName, ...activeDeployment, ...verifiedVersion };
+        logger.log(`Cloudflare deployment verified: worker=${workerName} deployment_id=${result.deploymentId} version_id=${result.versionId} source_sha=${result.commit} source_binding=verified.`);
+        return result;
+      }
     }
     const remaining = deadline - now();
     if (remaining <= 0) throw new CloudflareVerifyError('deployment-verification', `Timed out waiting for a 100% deployment matching source SHA ${config.expectedSha}.`);
@@ -104,6 +147,7 @@ function writeOutputs(result) {
     `version_id=${result.versionId}`,
     `source_sha=${result.commit}`,
     `deployment_status=${result.status}`,
+    `source_binding_verified=${result.sourceCommitBindingVerified}`,
   ].join('\n') + '\n');
 }
 
