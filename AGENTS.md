@@ -36,7 +36,7 @@ Use a confirmed library **only where its feature requires it**. Do not install a
 
 - **Node.js + Fastify + TypeScript Strict + pnpm**.
 - **REST `/api/v1` + TypeBox/JSON Schema + generated OpenAPI**; consistent success envelopes and RFC 9457 Problem Details for errors.
-- **Drizzle ORM + Drizzle Kit + node-postgres (`pg`)**. Current Dev database: **Aiven PostgreSQL**. Owner-confirmed Dev target: **Supabase Free PostgreSQL**, migration pending. Future Production direction remains separate and unchanged.
+- **Drizzle ORM + Drizzle Kit + node-postgres (`pg`)**. Current Dev database: **Supabase Free PostgreSQL 17.12**, initialized from checked-in migrations and accessed by restricted `pod_runtime`. The previous Aiven Dev instance remains unchanged and was not accessed for the Render/Cloudflare checks. Future Production direction remains separate and unchanged.
 - **Core-Centric Modular Monolith**, **not Microservices**. Core owns entity/Drizzle schemas, repository contracts/implementations, CRUD primitives, transaction boundaries, shared infrastructure adapters and contracts. Domain-specific use cases remain in their business modules.
 - **Explicit constructor/factory DI + Composition Root**; no DI container without demonstrated need.
 - Entity identifiers: **centrally generated NanoID, 18 Base58 random characters with controlled prefix** (e.g. `prd_`, `ord_`, `usr_`, `med_`, `dsn_`); generally the PK for business entities. SKU, order number, slug and authentication token are separate identifiers.
@@ -61,27 +61,27 @@ backend/
 
 Treat these as known directory **names**, not proof that any implementation or feature is complete. In particular, `facility`'s responsibility must be inspected, not guessed. Do not rename/migrate directories or introduce extra top-level modules without a task-specific need and repository inspection.
 
-## 4. Dev infrastructure baseline — CONFIRMED DIRECTION, MIGRATION PENDING
+## 4. Dev infrastructure baseline — CONFIRMED DIRECTION, BACKEND DEPLOYED, ADMIN WORKER PREPARED
 
 | Concern | Current Dev provider | Confirmed Dev target | Status |
 |---|---|---|---|
-| Backend hosting | Hostless | Render Free Web Service, preferably Singapore when account and plan eligibility allow | Planned. No target service provisioned. |
-| PostgreSQL | Aiven remains the current deployed Dev database | Fresh Supabase Free PostgreSQL project, preferably Singapore when eligible | Schema initialized and runtime role verified. Backend provider cutover remains pending. Do not copy Aiven data or reset Aiven. |
-| Admin and Customer hosting | Netlify | Separate Cloudflare Workers | Planned. No Worker adapter selected or deployed. |
+| Backend hosting | Render Free Web Service in Singapore | Render Free Web Service in Singapore | Live at `https://web-lot-chuot-api-dev.onrender.com` on feature SHA `51e5b5af013c63b544d2eb3667c0c5ba2f5cc626`. Supabase readiness, authentication/RBAC, scoped API reads and fail-closed policy checks passed. Auto-deploy remains Off. |
+| PostgreSQL | Fresh Supabase Free PostgreSQL in Singapore | Supabase Free PostgreSQL | PostgreSQL 17.12, all four Drizzle migrations, Admin/RBAC seed and restricted `pod_runtime` are verified. Client TLS and hostname verification are configured. Aiven remains untouched and no data was copied. |
+| Admin and Customer hosting | Netlify | Separate Cloudflare Workers | Admin vinext/Vite/Wrangler compatibility and local Worker preview passed. Admin Worker is prepared locally and not deployed. Customer remains planned and its source was not changed. |
 | Media | Cloudinary | Cloudinary | Retained. |
 | CI/CD | GitHub Actions | GitHub Actions with new deployment targets | Planned. Existing workflows remain active until separately implemented and accepted. |
 
 - These provider decisions apply to **Dev only**. They do not approve Production infrastructure, domains, DNS changes, resources, credentials, migrations or deployments.
-- **Migration status: SUPABASE DATABASE INITIALIZED / PROVIDER CUTOVER PENDING.** Supabase schema, Admin/RBAC bootstrap, `pod_runtime`, strict client TLS and local Backend readiness are verified. Hostless/Aiven remain the current deployed API/database path until separately authorized Render deployment and acceptance.
+- **Migration status: SUPABASE INITIALIZED / RENDER DEV DEPLOYED AND VERIFIED / ADMIN WORKER PREPARED LOCALLY.** Aiven remains untouched. No Cloudflare Worker, custom domain, Customer migration, CI/CD change, or Production infrastructure is included. The next Admin gate is owner-approved publication and deployment, followed by hostname and Render `ADMIN_ORIGIN` verification. Keep checkout and cancellation fail-closed.
 - The target cost is $0/month **within each provider's Free limits**. Quotas, suspension, sleep, account eligibility, and any paid overage must be reviewed before implementation. This is not a Production SLA.
 - Keep Next.js, React, TypeScript, pnpm, Fastify, Node.js, Drizzle, `pg`, PostgreSQL, custom JWT/RBAC, Cloudinary, OpenAPI, Vitest, and the `pg-boss` foundation. Supabase is PostgreSQL hosting only.
 - Do not introduce Supabase Auth/SDK/Storage, frontend database access, Hono, Cloudflare Backend, D1, R2, microservices, or a replacement ORM/database as part of this target.
-- Initialize a new Supabase project from the versioned Drizzle migrations after confirming its exact PostgreSQL version. Keep Aiven untouched. Do not use `drizzle-kit push` or modify migration files already applied elsewhere.
+- Supabase Dev is initialized from the versioned Drizzle migrations. Keep Aiven untouched. Do not use `drizzle-kit push` or modify migration files already applied elsewhere.
 - Dev database logins are limited to Supabase `postgres` for setup/migrations/bootstrap/seeding and restricted `pod_runtime` for Fastify. Do not use `postgres` in Render runtime. Do not add `pod_migrator` or `pod_queue` for this phase. Disable the Supabase Data API if it is unused.
 - Use Supabase Shared Session Pooler for Render's persistent `pg.Pool` when IPv6 connectivity is unverified. Keep strict TLS/hostname verification and start with `PG_POOL_MAX=3` if measurements support it.
 - Render Free sleep is accepted for Dev. Admin checks `/api/v1/health/ready` on entry and performs bounded, read-only reconnect attempts. Normal BFF requests use a separate configurable timeout. Network errors must not be presented as business rejection or clear a session. Do not automatically retry side-effect mutations. Preserve the existing Idempotency-Key and request body for supported idempotent commands.
 - A separate Cloudflare Cron Trigger for liveness may be proposed only after measuring cold starts and reviewing current provider policies, Free quotas, workspace instance hours, cost and benefit. It is optional, inactive by default, and requires explicit owner approval. Never add a paid Render Cron Job or backend keep-alive logic for this purpose.
-- Render deployment mechanism, TLS deployment values, Cloudflare adapter, and CI/CD changes remain subject to implementation review. No target project or service is deployed by this guidance.
+- Render is deployed and scoped runtime-verified at the exact SHA above. Admin's local Cloudflare path uses vinext 1.4.9, the Cloudflare Vite plugin and Wrangler. Cloudflare deployment, Render origin update, Customer migration and CI/CD changes remain pending explicit approval. No Production target is deployed by this guidance.
 - Read [current infrastructure assessment](docs/deployment/infrastructure-migration/01-current-state-assessment.md), [final readiness](docs/deployment/infrastructure-migration/08-final-readiness-report.md), and [ADR-001](docs/decisions/ADR-001-dev-infrastructure-migration.md) before infrastructure work. Never mark a provider `DEPLOYED` from source or a merge alone.
 
 ## 5. Global ownership and integration rules

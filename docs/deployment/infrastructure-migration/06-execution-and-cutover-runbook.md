@@ -2,7 +2,7 @@
 
 **Updated:** 2026-12-18
 **Purpose:** Fresh Supabase setup and Dev-only Render/Admin acceptance.
-**Current status:** Supabase project `onthsnzokuzripifahpx` was verified at PostgreSQL 17.12 through the Singapore Session Pooler. Migrations `0000`–`0003`, Admin/RBAC bootstrap, targeted API-role revokes and restricted `pod_runtime` setup are complete. The ignored local `backend/.env` now selects `pod_runtime`, the verified CA path and `PG_POOL_MAX=3`; operator credentials remain separate. Runtime connectivity, Backend readiness and PostgreSQL integration tests passed. The pooler-to-PostgreSQL leg reports unencrypted and project SSL settings were not changed. Aiven was not contacted or changed. Render configuration is prepared in a local `render.yaml` draft, but there is no verified Dashboard inventory, Render API access or service, and no cloud resource was created.
+**Current status:** Supabase project `onthsnzokuzripifahpx` is verified at PostgreSQL 17.12 through the Singapore Session Pooler. Migrations `0000`–`0003`, Admin/RBAC bootstrap, targeted API-role revokes and restricted `pod_runtime` setup are complete. Local PostgreSQL integration tests passed. Render Free Docker is live in Singapore at `51e5b5af013c63b544d2eb3667c0c5ba2f5cc626`, connected through `pod_runtime`; liveness/readiness and scoped live Admin/API tests passed. Auto-deploy is Off and Health Check Path is `/api/v1/health`. Admin vinext Worker build and local BFF preview passed. No Cloudflare Worker is deployed. The pooler-to-PostgreSQL leg reports unencrypted and no project SSL setting was changed. Aiven was not accessed or changed.
 
 ## Safety boundary
 
@@ -10,7 +10,7 @@
 - Keep the existing Aiven instance, data and configuration intact. Do not reset, delete, overwrite or migrate from Aiven.
 - Supabase receives a fresh application schema from checked-in Drizzle migrations only. Do not copy rows, run `pg_dump`/`pg_restore`, use logical replication, or create a data reconciliation pipeline.
 - Do not use `drizzle-kit push`. Do not alter checked-in migrations `0000`–`0003` to make them look applied. Stop if a migration fails against the confirmed target version.
-- No Production work, Render deployment, payment integration, Customer migration, DNS or CI/CD change, paid service, credential commit, or push is in scope. The confirmed Supabase Dev target is authorized for migrations, Admin/permission bootstrap, `pod_runtime` setup, constraint validation and temporary fixtures from the guarded integration tests described here.
+- No Production work, payment integration, Customer migration, DNS or CI/CD change, paid service, merge to `dev`, or Aiven access is in scope. Render runtime configuration was authorized and applied by the owner. Do not change its credentials/origins, Supabase SSL enforcement, or Data API settings without separate approval.
 - Use Supabase `postgres` only in a secure operator environment for setup/migrations/bootstrap/permission seed/role provisioning. Keep it out of Render. Render runtime uses only restricted `pod_runtime`.
 - Keep credentials out of command history, source, reports, terminal logs, browser screenshots and build output. Remove temporary environment values after operator commands.
 - Checkout and Order Cancellation policy remain fail-closed. Do not enable payment, COD, shipping/tax, reservation expiry, production or fulfillment.
@@ -24,7 +24,9 @@
 - All privileges were revoked from `anon`, `authenticated` and `service_role` on the 31 application tables. Their future-table defaults for `postgres`-owned `public` tables were also revoked. The final ACL audit found zero effective CRUD privileges for those roles, zero explicit table or column grants to those roles or `PUBLIC`, and zero matching default grants. The Supabase Data API setting remains unchecked, and RLS remains disabled.
 - Only `pod_runtime` was added. It has database CONNECT, public USAGE, CRUD privileges on all application tables, and future-table CRUD defaults for `postgres`-owned public tables. It has no schema CREATE, sequence grants, role memberships, SUPERUSER, CREATEDB or CREATEROLE.
 - `db:check`, `db:app-check` and a production-mode Backend startup/readiness check passed through the Session Pooler with `PG_POOL_MAX=3`. Liveness, readiness, OpenAPI, Swagger UI and graceful pool shutdown passed. Checkout options remained unavailable with no payment methods. Checkout COD and order cancellation flags were false.
-- Catalog 1/1, Inventory 2/2 and Cart/Checkout/Orders 4/4 PostgreSQL integration tests passed with `pod_runtime` over strict TLS. The temporary test fixtures were cleaned. Backend typecheck, lint and all 103 unit tests passed. The Aiven-specific `database.integration.ts` suite was not run. No Aiven, Render, Customer or CI/CD access/change occurred.
+- Catalog 1/1, Inventory 2/2 and Cart/Checkout/Orders 4/4 PostgreSQL integration tests passed with `pod_runtime` over strict TLS. The temporary test fixtures were cleaned. Backend typecheck, lint and all 103 unit tests passed. The Aiven-specific `database.integration.ts` suite was not run. Aiven, Customer and CI/CD were not accessed or changed. Render was reviewed in Dashboard and auto-deploy was set to Off as authorized.
+- After the owner configured Render, live readiness, Admin login/refresh/logout, 17-permission `/me`, protected 401s, public/Admin Catalog/Product/Inventory/Order reads, disposable Cart cleanup, checkout 503 and cancellation policy 409 were verified. Warm route medians were 98–116 ms for data APIs and 112 ms for liveness. One first probe after a >90-minute gap took 28.8 seconds. Render Free shows 512 MB and 0.15 CPU but no utilization graphs.
+- Admin vinext 1.4.9 check/build and local workerd preview passed. The BFF reached Render with expected cookie, refresh, Origin/CSRF and RBAC behavior. Wrangler dry-run upload was 1.68 MiB. The source/config changes remain local and uncommitted. No Worker was deployed.
 
 ## Stage 0 — confirm targets and operator setup
 
@@ -86,14 +88,13 @@ Remove-Variable secureDatabaseUrl
 
 ## Stage 3 — Render Free Web Service
 
-This stage has not started. The reviewed source and local `render.yaml` draft are published to `feature/cart-checkout-order-management`. Before creating a service, inspect the Dashboard for an existing API service, its auto-deploy setting and any deployment of commits pushed during this phase. Compare its Deploys history with the current feature-branch tip. This could not be checked from the local environment. Confirm that the workspace is eligible for Free, Singapore is selectable, and no duplicate `web-lot-chuot-api-dev` exists. There is no Render API key/service ID locally and the Dashboard inventory has not been verified, so the owner will create/configure the service in the Dashboard or provide access through a secure local environment.
+The owner-created service is live at SHA `51e5b5af013c63b544d2eb3667c0c5ba2f5cc626`, in Singapore on the Free Docker tier. Its remote build succeeded, liveness/readiness return 200, and scoped Admin/API verification passed. Health Check Path is `/api/v1/health` and auto-deploy is Off. Do not create a duplicate or deploy a different SHA during verification.
 
-1. Connect GitHub from Render Account Settings > Account Security > Git Deployment Credentials. Restrict the GitHub App to this repository when available. Before creating anything, inspect existing service Settings and Deploys for auto-deploy state and any deployment of a commit pushed during this phase. Compare the full history with the current feature-branch tip. Stop if a commit deployed unexpectedly or auto-deploy is on. Then create one Web Service from **New > Web Service**, select `feature/cart-checkout-order-management`, and confirm Free and Singapore are available before creating it. Verify that the proposed name is not already in use.
-2. Use Docker, repository root as the root directory and Docker context, `backend/Dockerfile`, and `/api/v1/health` as the platform liveness check. Keep auto-deploy off. The database-dependent `/api/v1/health/ready` remains the Admin and acceptance readiness endpoint. Render requires platform health-check responses within five seconds, so a database-dependent platform probe could fail during transient pooler or database delays.
-3. Set runtime variables as specified in [the Render compatibility assessment](02-render-compatibility.md). Use `DATABASE_URL` for restricted `pod_runtime` through the Supabase Session Pooler, `DATABASE_SSL_CA_BASE64` for the exact target CA, `PG_POOL_MAX=3`, `AUTH_JWT_SECRET`, and approved HTTPS Customer/Admin origins. Add Cloudinary settings only when all three credentials are available and approved. Keep checkout/COD and order cancellation disabled. Never set the `postgres` operator URI, Admin bootstrap credentials, migration confirmations or `QUEUE_DATABASE_URL` in Render. Do not import the ignored local `backend/.env` or send secrets in chat.
-4. Deploy manually from the reviewed feature-branch tip and verify Render's reported commit SHA against `origin/feature/cart-checkout-order-management`. Do not merge or push directly to `dev`. Current GitHub Actions still target Hostless and Netlify, and CI/CD changes are outside this phase.
-5. After deployment, verify provider-reported commit identity, build/startup logs, `/api/v1/health`, `/api/v1/health/ready`, Supabase connection as `pod_runtime`, role safety guard, authentication/authorization and the permitted read-only API smoke tests. Keep Checkout and Order Cancellation fail-closed.
-6. Measure cold/warm readiness, peak RSS, CPU, restart behavior, pool wait and normal request latency. The local startup/RSS observations are not Render measurements. Render Free idle sleep and roughly one-minute wake are accepted for Dev. Do not add synthetic keep-alive traffic or a paid Render Cron Job.
+1. Keep branch `feature/cart-checkout-order-management`, verified SHA, Free plan, Singapore region and auto-deploy Off. Health Check Path is `/api/v1/health`. Keep `/api/v1/health/ready` as the Admin and application-readiness endpoint.
+2. Render runtime uses only restricted `pod_runtime` over the Supabase Shared Session Pooler with `sslmode=verify-full`, exact CA validation, `PG_POOL_MAX=3`, and the configured Backend runtime settings. Never set the `postgres` operator URI, Admin bootstrap credentials, migration confirmations or `QUEUE_DATABASE_URL` in Render. Do not paste credentials into chat or logs.
+3. Keep `CHECKOUT_COD_ENABLED=false` and `ORDER_CANCELLATION_ENABLED=false`. Do not change project SSL enforcement or Supabase Data API settings without separate approval.
+4. Live liveness/readiness, Admin login/RBAC, permitted Catalog/Product/Inventory/Cart/Order reads and fail-closed checkout/cancellation probes passed. A disposable empty Cart was cleaned with a one-row delete. A restricted-role negative RBAC test was not run.
+5. Warm response samples and two isolated wake observations are recorded in [Render compatibility](02-render-compatibility.md). Render Free does not provide application memory/CPU graphs. Do not add synthetic keep-alive traffic or a paid Render Cron Job.
 
 ## Stage 4 — Admin on-demand readiness and error recovery
 
@@ -106,7 +107,7 @@ Source preparation now includes:
 - Temporary readiness/refresh failures return service-unavailable errors and preserve cookies. Only an explicit unauthorized response clears an expired session.
 - No automatic retry for side-effect mutations. Existing supported idempotent commands must preserve the same Idempotency-Key and exact request body when an operator manually retries.
 
-After the Admin API is reachable, test the protected session, login, refresh, logout, Origin/CSRF, `Set-Cookie`, `no-store`, form preservation and error state on a local browser and an approved preview. A failed readiness check is a generic API availability issue, not automatic proof of Render cold start. The current BFF source remains Node.js runtime and is not yet accepted on Cloudflare Workers.
+The local Cloudflare Worker preview reached the live Render API. Readiness, login, cookies, `/me`, Catalog read, refresh, CSRF denial and logout passed. This is local workerd evidence only, and did not test a sleeping Render backend or a deployed Worker hostname. A failed readiness check is a generic API availability issue, not proof of a Render cold start.
 
 ## Optional Cloudflare Cron Trigger
 
@@ -127,6 +128,29 @@ Use only the new fresh project or a separately approved isolated test database.
 - Do not migrate Customer to Cloudflare in this phase. Do not edit `frontend/customer/**` or `frontend/customer/AGENTS.md`.
 
 Catalog, Inventory and Commerce test suites accept `POD_DB_TEST_TARGET=development` only when `DATABASE_URL` uses the Supabase Session Pooler as `pod_runtime` with `sslmode=verify-full`. They use the existing strict-TLS database client and cap the application pool at 3. The Aiven-specific `database.integration.ts` suite expects PostgreSQL 18 and a pg-boss schema. Do not point it at Supabase or access Aiven for this task.
+
+## Stage 6 — Admin on Cloudflare Workers
+
+The Admin source uses vinext 1.4.9 with `vite.config.ts` and `wrangler.jsonc`. Local compatibility, build, Worker preview, BFF/auth/cookie/CSRF behavior and Wrangler packaging passed. The Worker has **not** been deployed. The source/config changes are local and uncommitted, so Cloudflare cannot yet reproduce them from GitHub. Do not connect a Dashboard Git build or enable Workers Builds because that would change CI/CD. Do not deploy until the owner approves.
+
+### Dashboard review before a deployment approval
+
+1. In Cloudflare, open **Workers & Pages** and confirm the account is on the Free plan. Review current usage and keep within 100,000 requests/day/account, 10 ms CPU/request, 128 MB memory per isolate and 64 MiB uncompressed Worker bundle. Do not upgrade or enable a paid resource.
+2. Do not create a Worker stub from the Dashboard. The Admin app needs the prepared Vite/Workers bundle. After the source is reviewed and a one-time deployment is explicitly approved, run Wrangler manually from the repository root. This uses the local working tree and does not require Git integration or a CI/CD change:
+
+   ```powershell
+   pnpm --filter @pod/admin build:vinext
+   pnpm --filter @pod/admin exec wrangler deploy --config dist/server/wrangler.json
+   ```
+
+   The validated dry-run used the package-relative config path. This is a one-time manual deployment path and does not add GitHub integration or a recurring build pipeline. The current source changes remain local and uncommitted, so retain the deployed source diff separately for traceability.
+
+3. After that approved deployment, open **Workers & Pages → web-lot-chuot-admin-dev → Settings → Variables and Secrets**. Confirm the existing source binding `API_BASE_URL` is `https://web-lot-chuot-api-dev.onrender.com`. It is a non-secret, server-only setting. Do not add `NEXT_PUBLIC_API_BASE_URL`, database credentials, Supabase CA, `AUTH_JWT_SECRET`, Admin bootstrap values or Cloudinary secrets to the Worker.
+4. Under **Settings → Domains & Routes**, use the Free `workers.dev` hostname for Dev unless a separately approved existing domain is available. Do not purchase or attach a paid domain. Record the exact HTTPS origin for cookie and API Origin tests.
+5. In the Render service **Environment** screen, set `ADMIN_ORIGIN` to that exact approved Worker origin only after owner approval. Leave `CUSTOMER_ORIGIN` unchanged until a separate Customer deployment is approved. Apply the change and verify Render readiness without changing the live commit or checkout/cancellation flags.
+6. In the Worker Dashboard, inspect the exact version, invocation CPU/errors, request volume and logs. Run login, cookie flags, `/me`, RBAC, Catalog read, invalid-Origin denial, refresh/logout and a naturally sleeping Render readiness recovery. Check Cloudinary image display only when populated test media exists. A local preview does not replace these deployed checks.
+
+Current Cloudflare guidance recommends vinext for Next.js Workers and describes it as beta. The compatibility check found image optimization partially supported, so the prepared configuration serves existing Cloudinary URLs without a paid Cloudflare Images binding. The OpenNext fallback was not build-tested because its dependency install requested an AWS SDK version unavailable in the package registry. See [Cloudflare compatibility assessment](04-cloudflare-compatibility.md).
 
 ## Provider status and rollback
 

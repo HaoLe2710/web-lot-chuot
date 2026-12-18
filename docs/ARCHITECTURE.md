@@ -1,8 +1,8 @@
 # POD Commerce architecture
 
 **Last reviewed:** 2026-12-18
-**Evidence baseline:** reviewed Backend TLS inspection, Admin BFF/configuration and knowledge updates are published to `feature/cart-checkout-order-management`, based on `origin/dev` at `44d4e5de510cc1aecf11934a36095306b929dd53`. No merge or push to `dev` has occurred.
-**Status:** AS-IS deployments remain separate from the confirmed Dev target. Supabase schema, Admin/RBAC bootstrap, runtime-role provisioning and local Backend checks are verified. Render configuration is prepared locally. Render service creation and Worker deployment remain pending.
+**Evidence baseline:** source SHA `51e5b5af013c63b544d2eb3667c0c5ba2f5cc626` is deployed from `feature/cart-checkout-order-management`, based on `origin/dev` at `44d4e5de510cc1aecf11934a36095306b929dd53`. No merge or push to `dev` has occurred.
+**Status:** Supabase schema, Admin/RBAC bootstrap, restricted runtime role and live Render API checks are verified. Render Free Docker is live in Singapore at SHA `51e5b5af013c63b544d2eb3667c0c5ba2f5cc626`, connected to Supabase with `pod_runtime`. Admin vinext Worker build and local preview passed, but no Cloudflare Worker is deployed. The existing Hostless/Aiven path remains unchanged.
 
 ## System shape
 
@@ -76,17 +76,17 @@ flowchart TB
 
 ### Proposed target flow
 
-Admin and Customer Workers are planned to route API work to the Render Fastify service over HTTPS. Admin keeps its BFF boundary. Customer API integration remains a handoff to its active owner. The confirmed Supabase project ref `onthsnzokuzripifahpx` reports PostgreSQL 17.12 through the Singapore Session Pooler. Migrations `0000`–`0003` are applied, and the verified 31-table/column schema matches Backend source. The application-to-pooler connection passed strict CA and hostname verification. Admin/RBAC bootstrap and `pod_runtime` are verified. Render and Workers remain pending. No Aiven data is copied. Fastify remains the authority for auth, RBAC, data ownership, checkout, inventory, orders and media authorization. Cloudinary remains unchanged.
+Admin and Customer Workers are planned to route API work to the Render Fastify service over HTTPS. Admin keeps its BFF boundary. Admin's local vinext Worker preview reached Render for readiness, login, refresh/logout and Catalog reads. Customer API integration remains a handoff to its active owner. The confirmed Supabase project ref `onthsnzokuzripifahpx` reports PostgreSQL 17.12 through the Singapore Session Pooler. Migrations `0000`–`0003` are applied, and the verified schema matches Backend source. Admin/RBAC bootstrap and `pod_runtime` are verified. Render is connected and readiness passes. No Cloudflare Worker is deployed, and no Aiven data is copied. Fastify remains the authority for auth, RBAC, data ownership, checkout, inventory, orders and media authorization. Cloudinary remains unchanged.
 
-The target diagram is a proposal and does not confirm provider resources, hostnames, DNS, bindings, grants, or successful network paths.
+The Render service, Free tier, Singapore region and exact deployed SHA are verified. Liveness/readiness and scoped Admin/business API checks pass. The target diagram still describes the desired architecture and does not imply a Cloudflare Worker deployment, DNS change, or Customer route.
 
 ## Infrastructure state
 
 | Environment concern | AS-IS, source and latest dated evidence | Confirmed target | Status |
 |---|---|---|---|
-| Backend | Hostless Docker service. Last recorded exact deployment was 2026-12-01 at `2df513db6a48f7fdc57142e9548abc8744a917f0`. | Reviewed source and local `render.yaml` draft are on `feature/cart-checkout-order-management`. The proposed Render Free Web Service uses repository-root Docker context, `backend/Dockerfile`, auto-deploy off and `/api/v1/health` liveness, preferably Singapore if available. | **FEATURE BRANCH PUBLISHED; DASHBOARD SETUP PENDING**. Free/Singapore eligibility, service inventory and Dashboard/API access remain unverified. |
-| Database | Aiven PostgreSQL Dev remains the current provider. Its live `0003` state is unknown. | Owner-confirmed Supabase project ref `onthsnzokuzripifahpx`, Singapore Session Pooler. PostgreSQL 17.12. All four source migrations are applied. | **SCHEMA AND RUNTIME VERIFIED**. Ledger hashes/timestamps and source table/column sets match. Admin/RBAC rows are present. No ecommerce demo data remains. `pod_runtime` uses strict client TLS and has least-privilege table access. `pg_stat_ssl` reports the pooler's upstream session as unencrypted. No project SSL setting was changed. Aiven data is not required. |
-| Admin/Customer | Netlify. GitHub run 49851918111 records exact `44d4e5d...` deployments on 2026-12-16. | Separate Cloudflare Workers. | **PENDING MIGRATION**, compatibility proof required |
+| Backend | Hostless Docker is the last historically recorded API path, exact SHA `2df513db6a48f7fdc57142e9548abc8744a917f0` on 2026-12-01. | Render Free Docker in Singapore, root context and `backend/Dockerfile`. Deployed feature SHA `51e5b5af013c63b544d2eb3667c0c5ba2f5cc626`. | **DEPLOYED, DATABASE READY, SCOPED API TESTS PASSED**. Auto-deploy is Off. Liveness/readiness and authentication/business smoke tests pass. Checkout/cancellation remain fail-closed. |
+| Database | Aiven PostgreSQL remains unchanged and was not accessed during this work. Its live `0003` state is unknown. | Owner-confirmed Supabase project ref `onthsnzokuzripifahpx`, Singapore Session Pooler. PostgreSQL 17.12. All four source migrations are applied. | **SCHEMA AND RUNTIME VERIFIED**. Ledger hashes/timestamps and source table/column sets match. `pod_runtime` has least-privilege table access and strict client TLS. `pg_stat_ssl` reports the pooler's upstream session as unencrypted. No project SSL setting was changed. Render readiness and API reads work through the configured role. |
+| Admin/Customer | Netlify. GitHub run 49851918111 records prior `44d4e5d...` deployments on 2026-12-16. | Separate Cloudflare Workers. | **ADMIN LOCAL COMPATIBILITY SPIKE PASSED; WORKER NOT DEPLOYED**. Customer remains pending owner handoff. |
 | Media | Cloudinary | Cloudinary | Current and target provider |
 | CI/CD | GitHub Actions with Hostless and Netlify selection, exact-SHA verification | GitHub Actions deploying exact commit to Render and two Workers | Workflow change pending |
 
@@ -103,9 +103,9 @@ For current deployment details and limitations, see [current-state assessment](d
 
 ## Availability, cache and security boundaries
 
-- Render Free sleeps after 15 minutes without inbound traffic, takes about one minute to wake, can restart, has ephemeral local storage, 0.1 CPU and 512 MB RAM. This sleep is accepted for Dev. Admin uses bounded on-demand readiness retries, with no persistent keep-alive traffic. Preserve Cloudinary as persistent media storage.
+- Render Free sleeps after 15 minutes without inbound traffic, can restart, and has ephemeral local storage. Logs confirmed a 15-minute idle spin-down and a new instance on wake. The first liveness response after wake returned 200 in 24.4 seconds. The Dashboard shows 512 MB memory and 0.15 CPU, while application memory/CPU graphs are gated to paid plans. Admin uses bounded on-demand readiness retries, with no persistent keep-alive traffic. Preserve Cloudinary as persistent media storage.
 - Supabase Free can pause after a week of low activity, has 500 MB DB storage, shared CPU and no automatic backups. Use a verified operator backup and monitor quota. It does not provide Production SLA.
-- Cloudflare Workers Free limits CPU to 10 ms/request and shared account traffic to 100,000 requests/day. Next.js rendering, authentication, remote API fetch behavior and images need per-app compatibility checks.
+- Cloudflare Workers Free limits CPU to 10 ms/request, memory to 128 MB/isolate, bundle size to 64 MiB, and shared account traffic to 100,000 requests/day. Admin's local vinext package is 1.68 MiB. Deployed CPU, memory and cold-start behavior remain unmeasured. Next/image optimization is disabled, keeping Cloudinary as the existing image service.
 - Do not cache authenticated Admin responses or guest-specific cart/order responses in shared caches. Preserve `no-store`, cookie scope, Origin/CSRF and idempotency behavior.
 - Workers Free is not an appropriate place for a continuously running pg-boss worker. No business handlers exist today. Defer worker deployment until handlers and a funded/approved always-on runtime exist.
 - An independent Cloudflare Cron Trigger for liveness is optional and inactive. Consider it only after cold-start measurement and a current policy/quota/instance-hours/cost review, with explicit owner approval. It may call only a public lightweight liveness endpoint and must not create data or business mutations.
@@ -122,4 +122,4 @@ For current deployment details and limitations, see [current-state assessment](d
 - Customer catalog fetch: `frontend/customer/src/lib/catalog.ts`.
 - Deployment policy: `.github/workflows/ci.yml`, `.github/scripts/`.
 
-Admin BFF readiness/session recovery and provider-neutral TLS diagnostics are published on the feature branch. The Supabase Dev database was initialized and its runtime access verified. The local Render Blueprint draft was not synced by this operator. No Render or Worker resource was created by this operator, and no provider cutover was verified. Render Dashboard access was unavailable, so an automatic deployment triggered by the feature-branch push cannot be ruled out. The remote `dev` branch remains unchanged. See [project status](PROJECT_STATUS.md) and [roadmap](ROADMAP.md) for verification state and sequencing.
+Admin BFF readiness/session recovery and provider-neutral TLS diagnostics are in source. The Supabase Dev database is initialized and runtime access is verified. Render is live at the verified feature SHA with readiness and scoped API tests passed. Its Health Check Path is `/api/v1/health` and auto-deploy is Off. Admin Worker config is prepared and locally preview-tested but remains uncommitted and undeployed. The remote `dev` branch remains unchanged. See [project status](PROJECT_STATUS.md) and [roadmap](ROADMAP.md) for verification state and sequencing.
