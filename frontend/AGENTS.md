@@ -1,7 +1,7 @@
 # AGENTS.md — Frontend Design & Engineering Standard | v1.3 (Confirmed Stack + Bright & Bold)
 
 > **Scope:** Frontend của website Việt Nam, UI Admin, Product Customizer chạy trong trình duyệt và giao diện Shopify quốc tế.
-> **Decision status:** **CONFIRMED**: triết lý UX, 6 màu Vibrant Creative Studio — Bright & Bold, Frontend technology stack tại mục 4, Dev hosting target Cloudflare Workers. **CONDITIONAL**: chỉ dùng các thư viện đã chốt khi tính năng cần, API client chỉ khi có OpenAPI thực, Shopify App Extension chỉ khi cần tích hợp. **PROPOSED**: các tiện ích bổ trợ chưa nằm trong stack được duyệt và các giá trị layout. **TBD**: tên/logo, business API contracts, thông số in/sản xuất, Customer adapter compatibility. Admin vinext compatibility is verified locally and selected for the prepared Dev path. Cloudflare deployment is a separate approval gate.
+> **Decision status:** **CONFIRMED**: triết lý UX, 6 màu Vibrant Creative Studio — Bright & Bold, Frontend technology stack tại mục 4, Dev hosting target Cloudflare Workers. **CONDITIONAL**: chỉ dùng các thư viện đã chốt khi tính năng cần, API client chỉ khi có OpenAPI thực, Shopify App Extension chỉ khi cần tích hợp. **PROPOSED**: các tiện ích bổ trợ chưa nằm trong stack được duyệt và các giá trị layout. **TBD**: tên/logo, business API contracts, thông số in/sản xuất, Customer adapter compatibility. Admin Dev is deployed manually with vinext and Wrangler. Customer deployment remains separate and unapproved.
 > **Placement:** Đặt file tại `frontend/AGENTS.md` trong repository. Root `AGENTS.md` là file điều phối. Đọc `../AGENTS.md` trước file này. Backend frameworks, data access and business boundaries remain owned by `backend/AGENTS.md`.
 
 ## 1. Design philosophy — bắt buộc
@@ -238,7 +238,7 @@ frontend/
 
 ## 8. Dev hosting and Next.js Workers compatibility
 
-- Current Dev frontend provider is Netlify. The owner-confirmed Dev target is separate Cloudflare Workers for Admin and Customer. Admin vinext 1.4.9 compatibility, build and local `workerd` preview passed against Next.js 16.4.6. The Admin Worker is not deployed. Customer compatibility remains untested. See [infrastructure readiness](../docs/deployment/infrastructure-migration/08-final-readiness-report.md).
+- Customer Dev remains on its existing Netlify deployment. Admin Dev is deployed as the separate Cloudflare Worker `web-lot-chuot-admin-dev` using vinext 1.4.9 and Wrangler. Its `workers.dev` origin is configured on Render as `ADMIN_ORIGIN`. Customer compatibility and deployment remain outside this work. See [infrastructure readiness](../docs/deployment/infrastructure-migration/08-final-readiness-report.md).
 - Cloudflare currently recommends vinext for Next.js Workers and documents it as beta. The Admin spike reported 16 supported and 2 partial items. Review app-specific compatibility and required routes before selecting an adapter for another frontend.
 - Workers Free has a 10 ms CPU/request limit, 128 MB per-isolate memory, a 64 MiB Worker bundle limit and 100,000 requests/day/account. Dynamic SSR, authentication, BFF routes and metadata need deployed measurement. Keep cookies, Origin/CSRF, idempotency and user-specific responses isolated from shared caches.
 - Admin's same-origin BFF keeps ordinary upstream requests bounded with `ADMIN_BFF_UPSTREAM_TIMEOUT_MS` and uses a separate `ADMIN_BFF_READINESS_TIMEOUT_MS`. Admin checks the existing readiness endpoint on entry and retries only this read-only check a fixed number of times. Render Free sleep is accepted for Dev.

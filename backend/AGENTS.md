@@ -43,7 +43,7 @@ Hệ thống phục vụ **sản phẩm in sẵn và in theo thiết kế khách
 | Logging / tests | **Pino; Vitest; Fastify `inject()`; PostgreSQL integration tests** | Theo gate ở mục 12 |
 | DI | **Explicit constructor/factory injection** | Một Composition Root, chưa cần DI container |
 
-**Không tự chốt:** payment gateway, shipping provider, inventory state machine, queue retry cụ thể cho từng job, caching provider, font/UI, thông số in/bleed/DPI thật, Shopify data ownership/synchronization, NAS deployment, Cloudflare Admin deployment approval, Customer adapter, backup/monitoring operation và Production hosting. Admin's local Cloudflare path is vinext 1.4.9 with a passing compatibility check/build/preview, but no Worker is deployed.
+**Không tự chốt:** payment gateway, shipping provider, inventory state machine, queue retry cụ thể cho từng job, caching provider, font/UI, thông số in/bleed/DPI thật, Shopify data ownership/synchronization, NAS deployment, Customer adapter, backup/monitoring operation và Production hosting. Admin Dev Worker is manually deployed on Cloudflare Workers Free from the approved feature branch. This does not approve Customer deployment or changes to CI/CD.
 
 ## 3. Existing repository modules & ownership
 
@@ -235,7 +235,7 @@ Tên file/namespace căn cứ convention thực tế. Không sinh hàng chục l
 - Keep Drizzle ORM, Drizzle Kit, `node-postgres`, `pg.Pool`, repositories, and transaction boundaries. Supabase Shared Session Pooler on port 5432 is the initial Render runtime choice when IPv6 reachability is unverified. `PG_POOL_MAX=3` is the starting Dev value. The source default remains 4 and accepts 1–10.
 - Supabase Free has a 500 MB database-size quota, shared compute, no automatic backups and may pause after low activity. Render Dashboard showed 512 MB memory and 0.15 CPU for the Free service. Warm API medians were about 98–116 ms. Two isolated wake observations were 24.4 seconds with log confirmation and 28.8 seconds after a long gap without matching log inspection. Render Free does not expose application memory/CPU graphs. These are Dev limits and not a service-level commitment.
 - Backend runs on Render Free Docker Web Service in Singapore at feature SHA `51e5b5af013c63b544d2eb3667c0c5ba2f5cc626`; readiness and scoped live checks pass. Keep auto-deploy Off and checkout/cancellation fail-closed. Do not deploy a pg-boss worker while no business handlers exist.
-- Cloudinary remains the media provider. GitHub Actions remains unchanged. Admin's prepared Cloudflare Dev path uses vinext 1.4.9, Vite, the Cloudflare Vite plugin and Wrangler; compatibility/build/local preview passed. Worker deployment and hostname remain pending approval. Customer remains unchanged.
+- Cloudinary remains the media provider. GitHub Actions remains unchanged. Admin Dev uses a manually deployed Cloudflare Worker built with vinext 1.4.9, Vite, the Cloudflare Vite plugin and Wrangler. Its hostname is configured as Render `ADMIN_ORIGIN`. Customer remains unchanged. Full UI, populated-media and Worker resource-limit acceptance remain open.
 - Do not add keep-alive logic to Backend business code or a Render Cron Job to prevent sleep. A Cloudflare scheduled Worker that calls only the public liveness endpoint is an optional later proposal. It requires measured cold-start evidence, a policy/quota/cost review and explicit owner approval. It must not create records or trigger business mutations.
 - Cloudinary → NAS cũng là kế hoạch tương lai: giữ `mediaId`/metadata và storage adapter để có thể migration; không tự chọn NAS protocol hay thiết kế mạng khi chưa cần.
 - Mọi dịch vụ ngoài phải qua Core adapter, nhưng việc gắn third-party provider vào một module **không cấp phép** module đó import SDK trực tiếp.
@@ -244,7 +244,7 @@ Tên file/namespace căn cứ convention thực tế. Không sinh hàng chục l
 
 1. Đọc root `AGENTS.md`, file này và kiểm tra source/config/lockfile/module hiện có. Không giả định cây thư mục tham khảo đã được triển khai.
 2. Xác nhận scope của nhiệm vụ, module sở hữu dữ liệu/use case, contract Core cần dùng và rủi ro (Order, Payment, Inventory, Auth, Media).
-3. Phân biệt **CONFIRMED / CONDITIONAL / TBD**. Không tự chọn payment, shipping, Shopify sync, caching provider, NAS, print geometry, Customer adapter, Cloudflare deployment approval hay Production deployment.
+3. Phân biệt **CONFIRMED / CONDITIONAL / TBD**. Không tự chọn payment, shipping, Shopify sync, caching provider, NAS, print geometry, Customer adapter hay Production deployment.
 4. Giữ thay đổi nhỏ, tái dùng Core/public ports, không bypass authorization/domain rules qua generic CRUD. Khi cần thêm dependency, kiểm tra hiện trạng và giải thích lý do.
 5. Với API change, cập nhật TypeBox schemas, OpenAPI, tests và FE contract nếu cần. Với schema change, tạo migration và tests. Với async change, kiểm tra idempotency/retry/failure/recovery.
 6. Handoff ngắn: **đã thay đổi gì / kiểm thử thực tế gì / điều gì chưa chốt hoặc còn rủi ro**. Không tự tạo thêm một chồng tài liệu/phase nếu không được yêu cầu.

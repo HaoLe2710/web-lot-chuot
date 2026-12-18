@@ -61,18 +61,18 @@ backend/
 
 Treat these as known directory **names**, not proof that any implementation or feature is complete. In particular, `facility`'s responsibility must be inspected, not guessed. Do not rename/migrate directories or introduce extra top-level modules without a task-specific need and repository inspection.
 
-## 4. Dev infrastructure baseline — CONFIRMED DIRECTION, BACKEND DEPLOYED, ADMIN WORKER PREPARED
+## 4. Dev infrastructure baseline — CONFIRMED DIRECTION, BACKEND AND ADMIN DEPLOYED
 
 | Concern | Current Dev provider | Confirmed Dev target | Status |
 |---|---|---|---|
 | Backend hosting | Render Free Web Service in Singapore | Render Free Web Service in Singapore | Live at `https://web-lot-chuot-api-dev.onrender.com` on feature SHA `51e5b5af013c63b544d2eb3667c0c5ba2f5cc626`. Supabase readiness, authentication/RBAC, scoped API reads and fail-closed policy checks passed. Auto-deploy remains Off. |
 | PostgreSQL | Fresh Supabase Free PostgreSQL in Singapore | Supabase Free PostgreSQL | PostgreSQL 17.12, all four Drizzle migrations, Admin/RBAC seed and restricted `pod_runtime` are verified. Client TLS and hostname verification are configured. Aiven remains untouched and no data was copied. |
-| Admin and Customer hosting | Netlify | Separate Cloudflare Workers | Admin vinext/Vite/Wrangler compatibility and local Worker preview passed. Admin Worker is prepared locally and not deployed. Customer remains planned and its source was not changed. |
+| Admin and Customer hosting | Netlify | Separate Cloudflare Workers | Admin Worker `web-lot-chuot-admin-dev` is deployed on Workers Free at its `workers.dev` hostname. Customer remains on its existing provider and its source was not changed. |
 | Media | Cloudinary | Cloudinary | Retained. |
 | CI/CD | GitHub Actions | GitHub Actions with new deployment targets | Planned. Existing workflows remain active until separately implemented and accepted. |
 
 - These provider decisions apply to **Dev only**. They do not approve Production infrastructure, domains, DNS changes, resources, credentials, migrations or deployments.
-- **Migration status: SUPABASE INITIALIZED / RENDER DEV DEPLOYED AND VERIFIED / ADMIN WORKER PREPARED LOCALLY.** Aiven remains untouched. No Cloudflare Worker, custom domain, Customer migration, CI/CD change, or Production infrastructure is included. The next Admin gate is owner-approved publication and deployment, followed by hostname and Render `ADMIN_ORIGIN` verification. Keep checkout and cancellation fail-closed.
+- **Migration status: SUPABASE INITIALIZED / RENDER DEV AND ADMIN WORKER DEPLOYED.** The Admin Worker uses vinext and Wrangler, with a manual deployment from feature-branch source. Render `ADMIN_ORIGIN` is set to the exact Worker origin while `CUSTOMER_ORIGIN` remains unchanged. Aiven remains untouched. No custom domain, Customer migration, CI/CD change, or Production infrastructure is included. Worker metrics and full browser/business acceptance remain incomplete. Keep checkout and cancellation fail-closed.
 - The target cost is $0/month **within each provider's Free limits**. Quotas, suspension, sleep, account eligibility, and any paid overage must be reviewed before implementation. This is not a Production SLA.
 - Keep Next.js, React, TypeScript, pnpm, Fastify, Node.js, Drizzle, `pg`, PostgreSQL, custom JWT/RBAC, Cloudinary, OpenAPI, Vitest, and the `pg-boss` foundation. Supabase is PostgreSQL hosting only.
 - Do not introduce Supabase Auth/SDK/Storage, frontend database access, Hono, Cloudflare Backend, D1, R2, microservices, or a replacement ORM/database as part of this target.
@@ -81,7 +81,7 @@ Treat these as known directory **names**, not proof that any implementation or f
 - Use Supabase Shared Session Pooler for Render's persistent `pg.Pool` when IPv6 connectivity is unverified. Keep strict TLS/hostname verification and start with `PG_POOL_MAX=3` if measurements support it.
 - Render Free sleep is accepted for Dev. Admin checks `/api/v1/health/ready` on entry and performs bounded, read-only reconnect attempts. Normal BFF requests use a separate configurable timeout. Network errors must not be presented as business rejection or clear a session. Do not automatically retry side-effect mutations. Preserve the existing Idempotency-Key and request body for supported idempotent commands.
 - A separate Cloudflare Cron Trigger for liveness may be proposed only after measuring cold starts and reviewing current provider policies, Free quotas, workspace instance hours, cost and benefit. It is optional, inactive by default, and requires explicit owner approval. Never add a paid Render Cron Job or backend keep-alive logic for this purpose.
-- Render is deployed and scoped runtime-verified at the exact SHA above. Admin's local Cloudflare path uses vinext 1.4.9, the Cloudflare Vite plugin and Wrangler. Cloudflare deployment, Render origin update, Customer migration and CI/CD changes remain pending explicit approval. No Production target is deployed by this guidance.
+- Render is deployed and scoped runtime-verified at Backend SHA `51e5b5af013c63b544d2eb3667c0c5ba2f5cc626`. Admin Worker source is commit `e6986c6b958ec200458bb360ace79f1db1cb1fe3`, deployed as version `90cf7262-a8dc-44e1-838e-04622453e9e6`. The exact Admin origin is configured on Render. Customer migration and CI/CD changes remain out of scope. No Production target is deployed by this guidance.
 - Read [current infrastructure assessment](docs/deployment/infrastructure-migration/01-current-state-assessment.md), [final readiness](docs/deployment/infrastructure-migration/08-final-readiness-report.md), and [ADR-001](docs/decisions/ADR-001-dev-infrastructure-migration.md) before infrastructure work. Never mark a provider `DEPLOYED` from source or a merge alone.
 
 ## 5. Global ownership and integration rules
