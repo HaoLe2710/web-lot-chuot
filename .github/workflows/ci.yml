@@ -111,6 +111,7 @@ jobs:
           .github/scripts/deploy-render.test.mjs
           .github/scripts/verify-cloudflare-deployment.test.mjs
           .github/scripts/verify-worker-artifact.test.mjs
+          .github/scripts/smoke-cloudflare-customer.test.mjs
 
       - name: Build standard applications
         run: pnpm build

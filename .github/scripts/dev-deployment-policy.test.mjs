@@ -20,6 +20,7 @@ test('shared frontend and workspace changes select both Workers, and root packag
 test('workflow and provider client changes select all release targets while docs and E2E files do not', () => {
   assert.deepEqual(classifyChangedPaths(['.github/workflows/ci.yml']), { render: true, customer: true, admin: true });
   assert.deepEqual(classifyChangedPaths(['.github/scripts/deploy-render.mjs']), { render: true, customer: true, admin: true });
+  assert.deepEqual(classifyChangedPaths(['.github/scripts/smoke-cloudflare-customer.test.mjs']), { render: true, customer: true, admin: true });
   assert.deepEqual(classifyChangedPaths(['docs/PROJECT_STATUS.md', 'frontend/e2e/catalog.spec.ts']), { render: false, customer: false, admin: false });
 });
 

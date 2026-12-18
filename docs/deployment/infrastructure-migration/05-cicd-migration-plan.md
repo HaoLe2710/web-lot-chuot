@@ -146,6 +146,12 @@ The active deployment list entry and version metadata were checked directly. Cus
 
 The verifier now reads `annotations["workers/message"]`, selects only that active entry, checks the single 100% version, retrieves that exact version's metadata, and matches its annotation and `SOURCE_COMMIT_SHA` binding. Regression coverage includes wrong SHA, an older matching deployment behind a different active SHA, stale deployment time, missing/legacy annotations, partial traffic, mismatched version ID/annotation/binding, provider errors and timeout. The deployment policy/provider suite passed 36/36 tests. The corrected verifier was also run read-only against both active Workers and returned the same deployment/version IDs and binding SHA. GitHub Actions run #44 passed the quality-only feature-push checks on verifier-fix commit `85da3d2`; it did not deploy. No cloud settings were changed. Run #43 did not save deployment watermarks or run Customer smoke tests; a future controlled Actions run must pass the corrected verifier and smoke gates before those watermarks are written.
 
+### Customer checkout smoke correction — 2026-12-18
+
+The Customer smoke test now validates the initial `GET /checkout` preview notice from `CheckoutPage` and the disabled “Xác nhận đơn preview” control. The separate post-submit message is conditional UI and is not expected in the initial HTML. Regression tests cover valid protected HTML, missing preview notice and an enabled confirmation control. The test is part of the GitHub Actions policy/provider test command. The workflow still deploys only for `dev` pushes or manual dispatch, so feature-branch verification does not deploy Workers.
+
+Read-only GET checks of the live Customer Worker passed for 14 routes and the hero image `HEAD` request. Both full smoke invocations remain blocked at Render's health preflight with HTTP 502; three intervening read-only health/readiness probe rounds returned the same status. No form was submitted and no data was written. Keep Customer acceptance incomplete until the integrated smoke passes.
+
 ### Actions configuration
 
 In GitHub, open repository **Settings → Secrets and variables → Actions**. Add these repository secrets using the **Secrets** tab:

@@ -28,6 +28,7 @@ const RELEASE_CONTROLLER_FILES = new Set([
   '.github/scripts/verify-worker-artifact.mjs',
   '.github/scripts/verify-worker-artifact.test.mjs',
   '.github/scripts/smoke-cloudflare-customer.mjs',
+  '.github/scripts/smoke-cloudflare-customer.test.mjs',
 ]);
 const SHARED_FRONTEND_CONFIG = /^(?:next|postcss|tailwind|babel|webpack|vite)\.config\.[^/]+$|^\.babelrc(?:\.[^/]+)?$/;
 

@@ -13,6 +13,25 @@ export class CustomerSmokeError extends Error {
   }
 }
 
+const CHECKOUT_PREVIEW_NOTICE = 'Preview checkout · API hiện hỗ trợ guest cart và COD khi cấu hình thương mại sẵn sàng.';
+
+function stripHtml(html) {
+  return html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+export function assertCheckoutProtection(html) {
+  const notices = [...html.matchAll(/<div\b(?=[^>]*\bclass=["'][^"']*\bcommerce-notice\b[^"']*["'])(?=[^>]*\brole=["']status["'])[^>]*>([\s\S]*?)<\/div>/gi)];
+  const hasInitialPreviewNotice = notices.some((match) => stripHtml(match[1]).includes(CHECKOUT_PREVIEW_NOTICE));
+  if (!hasInitialPreviewNotice) {
+    throw new CustomerSmokeError('checkout', 'Customer checkout did not render its initial preview-only notice.');
+  }
+
+  const hasDisabledConfirmation = /<button\b(?=[^>]*\bdisabled(?:\s|=|>))[^>]*>[\s\S]*?Xác nhận đơn preview[\s\S]*?<\/button>/i.test(html);
+  if (!hasDisabledConfirmation) {
+    throw new CustomerSmokeError('checkout', 'Customer checkout did not render its disabled preview confirmation control.');
+  }
+}
+
 function validateOrigin(raw, expected, label) {
   let parsed;
   try { parsed = new URL(raw); } catch { throw new CustomerSmokeError('configuration', `${label} is missing or invalid.`); }
@@ -81,12 +100,7 @@ export async function smokeCloudflareCustomer({
   }
 
   const checkoutHtml = await responses.get('/checkout').text();
-  if (!/(<button\b[^>]*\bdisabled\b[^>]*>[\s\S]*?Xác nhận đơn preview[\s\S]*?<\/button>)/i.test(checkoutHtml)) {
-    throw new CustomerSmokeError('checkout', 'Customer checkout did not render its disabled preview confirmation control.');
-  }
-  if (!/Chưa gửi đơn và chưa tạo thanh toán|Chưa có giao dịch thật|chưa tạo giao dịch thật/i.test(checkoutHtml)) {
-    throw new CustomerSmokeError('checkout', 'Customer checkout did not render its preview-only protection notice.');
-  }
+  assertCheckoutProtection(checkoutHtml);
 
   const imageResponse = await request(fetcher, `${site}/storefront-assets/hero-desk-setup.png`, 'HEAD');
   if (imageResponse.status !== 200 || !imageResponse.headers.get('content-type')?.startsWith('image/')) {
