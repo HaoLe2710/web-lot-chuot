@@ -1,7 +1,7 @@
 # Project roadmap
 
 **Last reviewed:** 2026-12-18
-**Current source baseline:** Cloudflare verifier correction and CI/CD knowledge refresh are pushed on feature commit `85da3d2bebad26c681998b00dd2f0ceb02838a68`. GitHub Actions run #44 passed the quality-only feature-push workflow. Render Backend remains deployed at `51e5b5af013c63b544d2eb3667c0c5ba2f5cc626`. The current Admin and Customer Workers were uploaded by run #43 at source SHA `d8e42a46357e580e65806425d1aa688b41108041`; direct REST checks confirmed the active versions at 100%, but run #43's old verifier failed and its Worker watermark/smoke steps did not run.
+**Current source baseline:** Customer smoke correction and knowledge refresh are pushed at `7c5b7cbafd8d4a261f7c5221109ec8ff441810f3`. GitHub Actions run #47 passed the quality-only workflow, including policy/provider tests and both Worker dry-runs; provider deploy jobs were skipped. Render Backend remains deployed at `51e5b5af013c63b544d2eb3667c0c5ba2f5cc626`. The current Admin and Customer Workers were uploaded by run #43 at source SHA `d8e42a46357e580e65806425d1aa688b41108041`; direct REST checks confirmed the active versions at 100%, but run #43's old verifier failure skipped its Worker watermark/smoke steps.
 Status reflects source and dated evidence in [project status](PROJECT_STATUS.md).
 
 ## Current Dev migration phase — 2026-12-18
