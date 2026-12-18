@@ -125,7 +125,7 @@ Use only the new fresh project or a separately approved isolated test database.
 - Run PostgreSQL transaction tests on the permitted target. Include rollback, inventory concurrency/idempotency and the existing order transaction cases in current test scope. Record any test not run.
 - Keep Checkout and Order Cancellation fail-closed. Payment Integration remains out of scope.
 - Test Admin cold-start/reconnect UX, cookies, timeout semantics, form values, manual retry and no automatic mutation retry.
-- Do not migrate Customer to Cloudflare in this phase. Do not edit `frontend/customer/**` or `frontend/customer/AGENTS.md`.
+- Customer hosting config was prepared later without changing `frontend/customer/src/**`, UI, or business logic. See Stage 7. Customer auth, guest-cart integration and real checkout remain out of scope for this hosting migration.
 
 Catalog, Inventory and Commerce test suites accept `POD_DB_TEST_TARGET=development` only when `DATABASE_URL` uses the Supabase Session Pooler as `pod_runtime` with `sslmode=verify-full`. They use the existing strict-TLS database client and cap the application pool at 3. The Aiven-specific `database.integration.ts` suite expects PostgreSQL 18 and a pg-boss schema. Do not point it at Supabase or access Aiven for this task.
 
@@ -158,6 +158,73 @@ Current Cloudflare guidance recommends vinext for Next.js Workers and describes 
 - The Admin login form declares `method="post" action="/login"`, renders controls disabled before hydration, and preserves the existing JSON BFF flow after hydration. Three local Playwright regressions passed with fake credentials for delayed JavaScript bundles, JavaScript disabled and Enter submission. Admin Vitest (39), Backend Vitest (103 across 18 files), lint, typecheck, Next.js build, vinext build and Wrangler dry-run passed locally. The generated Next route types were restored by running Next build after vinext before the final typecheck.
 - After approval, the login fix was deployed manually to Worker version `71a23685-cfe1-4c21-9ae6-7fb61147ad71` from the local working tree. No Git commit or push was made. New-password login, refresh/logout, session persistence, secure cookies, CSRF rejection, restricted-role denial, seven navigation links and all 14 route responses passed. The temporary restricted-role fixture was cleaned and verified absent.
 - A real 1,020-second idle period verified Render sleep recovery. Readiness returned 503 twice then 200, with Admin readiness restored in 30,397 ms. The session remained usable through refresh and logout. Initial readiness was 27,742 ms. Four warm Render readiness samples were 620, 118, 247 and 1,803 ms (median 434 ms). This did not test a recovery lasting beyond the 75-second readiness window. Cloudinary rendering and a separately forced API outage were not tested. Cloudflare's four HTTP 503 responses align with these two readiness sequences; the Dashboard showed 0.0% exception rate but had no outcome data for CPU/memory limits. Keep overall Admin readiness **NOT READY** until those limits can be independently checked.
+
+## Stage 7 — CI/CD migration and Customer Worker preparation
+
+### Current source state — 2026-12-18
+
+Feature commit `514775b801e66d61b1ea8ba91ed4a7691f776458` contains a single GitHub Actions controller for Render API, Admin Worker and Customer Worker deployments. Follow-up commits `4e24bf5ddc35ede1c18bf26b229df11fbc765a24` and `c939c94ad244c4f9b9b6a79175198602cbf49466` set a bounded Backend test worker count and trigger quality-only runs on feature pushes. Local policy/provider tests cover changed-path selection, manual deployment targets, missing credentials/configuration, stale branch SHA, provider errors and deployment polling timeouts. YAML parsing, root quality checks and both Worker dry-runs passed locally. Real GitHub Actions cloud execution is pending Actions secrets/variables and an owner-controlled run. Feature branch pushes do not deploy. Provider jobs only run for `dev` pushes or explicit manual dispatch.
+
+The workflow uses provider-specific watermarks `render.backend.sha`, `cloudflare.admin.sha` and `cloudflare.customer.sha`, persisted only after provider and runtime verification. Old Hostless/Netlify watermark namespaces are never used to assert current Render/Cloudflare deployments. Render checks that auto-deploy is Off, sends `commitId`, waits for a terminal deployment result, verifies the exact SHA and health/readiness, and never migrates or seeds a database. Cloudflare builds the checked-out SHA, validates generated Wrangler config, dry-runs, deploys Admin and Customer separately, and verifies deployment ID/version ID/source SHA. Customer automatic deployment is gated by `CUSTOMER_CLOUDFLARE_AUTODEPLOY_ENABLED=false`. A selected frontend waits for Render health/readiness whenever Render is included in the same deployment set.
+
+### Customer source and compatibility
+
+The active handoff branch `feature/customer-deskmat-redesign` at `b2a8f6d` is already ancestral to the current feature branch. No conflicting Customer UI/business-source changes were found. Customer source reads `NEXT_PUBLIC_API_BASE_URL` in `frontend/customer/src/lib/catalog.ts`; product metadata reads `NEXT_PUBLIC_SITE_URL`. Use the Render origin `https://web-lot-chuot-api-dev.onrender.com` as the first variable. The expected Worker origin is `https://web-lot-chuot-customer-dev.lengochao123-27102004.workers.dev`, pending confirmation from Wrangler.
+
+Vinext compatibility reported 13 supported, 2 partial and 0 unsupported APIs. The partial areas are Next Image optimization and `reactStrictMode` wrapping. Customer tests passed 13/13, lint/typecheck, standard Next build, Vinext build and Wrangler dry-run passed locally. The dry-run was about 2.16 MiB total / 610 KiB gzip. This work only adds adapter/deployment configuration and dependencies. It does not change any Customer UI or business behavior. The large customizer client chunk and Worker CPU/memory optimization are intentionally deferred.
+
+The current Customer cart uses localStorage preview records; no BFF, auth session, backend guest-cart cookie or real order/checkout flow is implemented. The checkout order-confirmation control remains disabled. Do not claim guest cookie/session or actual checkout acceptance from HTTP route checks.
+
+### Owner deployment steps for Customer
+
+1. In the verified Cloudflare account, confirm Workers Free is active and `web-lot-chuot-customer-dev` is absent. The target should have `workers.dev` enabled. Do not attach a domain, enable Git integration, change the paid plan or create a paid service.
+2. In a clean checkout of the approved feature-branch commit, set only the two public build origins in the local shell. Do not paste API/Render/Cloudflare credentials into chat or Git:
+
+   ```powershell
+   $env:NEXT_PUBLIC_API_BASE_URL = 'https://web-lot-chuot-api-dev.onrender.com'
+   $env:NEXT_PUBLIC_SITE_URL = 'https://web-lot-chuot-customer-dev.lengochao123-27102004.workers.dev'
+   pnpm --filter @pod/customer build:vinext
+   pnpm --filter @pod/customer exec wrangler deploy --dry-run --config dist/server/wrangler.json
+   ```
+
+3. Inspect the generated `frontend/customer/dist/server/wrangler.json`. Confirm name `web-lot-chuot-customer-dev`, `workers_dev: true`, compatibility date `2026-11-10`, `nodejs_compat`, static `ASSETS`, and no database, JWT or customer credentials. Confirm `NEXT_PUBLIC_API_BASE_URL` and `NEXT_PUBLIC_SITE_URL` were embedded only as intended public server-build values.
+4. Confirm the local Wrangler account with `pnpm --filter @pod/customer exec wrangler whoami`. Deploy from the selected commit and record the output's exact URL, version/deployment ID and source SHA:
+
+   ```powershell
+   pnpm --filter @pod/customer exec wrangler deploy --config dist/server/wrangler.json --message "source-sha:<full-40-character-SHA>" --var "SOURCE_COMMIT_SHA:<full-40-character-SHA>"
+   ```
+
+   Wrangler OAuth is convenient for this one owner-operated deployment. For GitHub Actions, create a separate least-privilege account-scoped API token restricted to the two Workers.
+
+5. Run the read-only smoke checks in the Actions workflow or from the workspace after the exact live URL is known. Verify health/readiness, Customer page routes, product details if a catalog product exists, checkout preview protection and image delivery. Then use a real browser to inspect navigation, images, localStorage cart persistence and checkout's disabled state. These checks do not establish a backend guest-cart cookie/session, Customer login or order creation because those features are not integrated.
+6. Only after the Worker URL is confirmed and the agreed smoke checks pass, update Render `CUSTOMER_ORIGIN` to that exact origin. Leave `ADMIN_ORIGIN` unchanged. The Render environment update restarts the service, so immediately recheck health/readiness and exact-origin CORS. Do not change database roles, JWT secrets, checkout flags or unrelated environment values.
+
+### GitHub Actions repository configuration
+
+In repository settings, open **Settings → Secrets and variables → Actions**. Under **Secrets**, add:
+
+| Secret | Purpose |
+|---|---|
+| `RENDER_API_KEY` | Render API authentication, restricted to the Dev service/deploy operation where the provider permits. |
+| `CLOUDFLARE_API_TOKEN` | Wrangler deploy and deployment-list verification. Create a dedicated account-scoped token with Workers edit/deploy access limited to `web-lot-chuot-admin-dev` and `web-lot-chuot-customer-dev`. Never use the Global API Key. |
+
+Under **Variables**, add:
+
+| Variable | Value |
+|---|---|
+| `RENDER_SERVICE_ID` | The Render Dev Web Service ID from its dashboard. |
+| `CLOUDFLARE_ACCOUNT_ID` | Account identifier for the verified Workers account. |
+| `NEXT_PUBLIC_API_BASE_URL` | `https://web-lot-chuot-api-dev.onrender.com` |
+| `NEXT_PUBLIC_SITE_URL` | The exact deployed Customer Worker origin, after Wrangler confirms it. |
+| `CUSTOMER_CLOUDFLARE_AUTODEPLOY_ENABLED` | `false` until live Customer smoke acceptance is complete. |
+
+Add repository settings values through the GitHub UI or approved secure secret management. Do not put values into workflow YAML, source files, issue comments or chat. Keep `DATABASE_URL`, `AUTH_JWT_SECRET`, bootstrap/recovery passwords and database CA out of Actions because deploy jobs do not need them.
+
+After the Customer Worker and Render origin are verified, a controlled `workflow_dispatch` may be run on the feature branch using `customer`, `admin`, `backend-admin`, `backend`, `all` or `both`. Cloudflare `customer` dispatch is manual and can deploy while the automatic `dev` push gate remains false. Do not use `all` until the selected Render source is approved. The actual provider workflow should be considered unverified until the Actions run reports the exact SHA, provider IDs, health/readiness and successful Customer smoke.
+
+### Rollback
+
+Keep Hostless and Netlify services, environment settings and their prior workflow history for the agreed rollback window. New workflow jobs do not target them and do not read their old watermarks. Roll back a Worker through its Cloudflare deployment history to the recorded prior version, or redeploy the exact recorded source SHA. Render rollback uses its deployment history and the prior verified SHA. Recheck health/readiness after any rollback. Do not delete prior services, switch domains, reset Supabase or merge `dev` as part of rollback. No rollback here means copying old provider data; Supabase's fresh Dev database is separate and Aiven remains untouched.
 
 ## Provider status and rollback
 

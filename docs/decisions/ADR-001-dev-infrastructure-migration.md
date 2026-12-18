@@ -24,7 +24,7 @@ Project guidance needs one accurate current/target distinction so future changes
 | Use a Supabase application backend, Auth, data SDK or Storage | Would add an alternate data/auth path and change project boundaries. Excluded by the approved stack and scope. |
 | Move Backend API to Cloudflare Workers, D1, Hono, or microservices | Would replace current Fastify/Node/PostgreSQL architecture and expand scope. Excluded. |
 | Select Render native Node runtime immediately | Could be workable but needs monorepo pnpm and Argon2 build/runtime validation. Existing Dockerfile fits the repository build context. Docker is preferred for the first Render spike. |
-| Select OpenNext or vinext as a final adapter now | Cloudflare currently recommends vinext, which is beta. The exact app Next.js version and route compatibility have not been verified. Keep the adapter choice open until Admin and Customer compatibility checks. |
+| Select OpenNext or vinext as a final adapter now | Cloudflare currently recommends vinext, which is beta. The exact apps need project-specific checks. The owner later selected vinext/Wrangler for Dev, subject to per-app local compatibility and live runtime acceptance. |
 
 ## Decision
 
@@ -34,9 +34,9 @@ For Dev, the confirmed provider direction is:
 |---|---|
 | API hosting | Render Free Web Service using existing Docker source as the preferred implementation path, subject to Free plan and Singapore region eligibility. |
 | Database hosting | Supabase Free PostgreSQL, Singapore if available to the account. Supabase is PostgreSQL hosting for the existing Fastify API. |
-| Admin and Customer hosting | Separate Cloudflare Workers. The Next.js adapter is not yet selected. |
+| Admin and Customer hosting | Separate Cloudflare Workers using vinext and Wrangler. Admin is deployed. Customer adapter/config preparation is locally verified and Customer Worker deployment is owner-operated and pending. |
 | Media | Keep Cloudinary. |
-| CI/CD | Keep GitHub Actions and replace deployment targets only after exact-SHA and rollback gates are implemented. |
+| CI/CD | Keep GitHub Actions as the single deployment controller. Feature-branch source implements Render API and separate Wrangler jobs with exact-SHA, policy, readiness and rollback-watermark gates. Provider activation awaits repository Actions configuration and live run evidence. |
 | Application architecture | Keep Next.js, React, TypeScript, pnpm, Fastify, Node.js, Drizzle, `pg`, PostgreSQL, custom JWT/RBAC, OpenAPI and `pg-boss` foundation. |
 | Supabase initialization | Create a new empty Dev project and apply checked-in Drizzle migrations `0000`–`0003` unchanged. Do not copy Aiven data or reset Aiven. Do not use `drizzle-kit push`. |
 | Dev database logins | Use Supabase `postgres` for controlled operator setup/migrations/bootstrap/permission seed/role provisioning. Use restricted `pod_runtime` for Render. Do not add `pod_migrator` or `pod_queue` for this phase. |
@@ -44,7 +44,7 @@ For Dev, the confirmed provider direction is:
 | Render Free sleep | Accept idle sleep for Dev. Use bounded on-demand Admin readiness checks and retry only a read-only health GET. Do not automatically retry side-effect mutations. |
 | Cost objective | Aim for $0/month within confirmed Free quotas and account eligibility. Stop for an explicit cost decision if required behavior exceeds Free limits. |
 
-This ADR does not approve resource creation, migration, DNS changes, secret updates, deployment, production architecture, payment policy or Customer source changes.
+This ADR does not approve paid upgrades, custom-domain/DNS changes, production architecture, payment policy or broad Customer UI/business changes. Dev deployment approvals and Customer source scope are recorded in the dated execution updates below.
 
 ## Rationale
 
@@ -81,7 +81,7 @@ This ADR does not approve resource creation, migration, DNS changes, secret upda
 - Keep database migration separate from application startup and CI deploy. Do not use `drizzle-kit push`, edit existing migrations or forge migration history.
 - Keep current Supabase Data API exposure disabled if unused. Do not add Supabase Auth, SDK, Storage or frontend database access.
 - Keep checkout fail-closed and do not infer payment, fulfillment or reservation expiry during infrastructure migration.
-- Leave `frontend/customer/**` and `frontend/customer/AGENTS.md` under Customer owner control.
+- Keep Customer UI/business source and `frontend/customer/AGENTS.md` under Customer owner control. Hosting config/dependency preparation is allowed when separately approved and must not change Customer behavior.
 - Do not add Cloudflare Images, Workers Paid, Render paid runtime, D1, R2, or a new media service without separate approval against the $0 goal.
 - Keep target adapter, service IDs, API hostnames, role names and secret values out of claims until actual implementation evidence exists.
 
@@ -114,4 +114,12 @@ The ignored local `backend/.env` now selects Supabase `pod_runtime` through the 
 
 Docker is the preferred first implementation path because the existing image pins Node 22 and pnpm 11.9.0 and builds the root monorepo consistently with Argon2. Render native Node could remain an option with an explicit Node 22 pin and a verified workspace/Argon2 install path. The local Docker image was not built because the Docker daemon was unavailable, so neither Render path is runtime-verified yet.
 
-No Render service was created or deployed. Render Dashboard inventory, Free plan and Singapore eligibility were not verified. The current local edits are absent from remote `dev`. The owner has now authorized committing and pushing the feature branch and proceeding through this Render Dev phase, while keeping auto-deploy off and excluding merges to `dev`. Dashboard creation still depends on confirming Free/Singapore availability and checking that no matching service already exists. Current Hostless/Aiven/Netlify provider resources remain unchanged.
+No Render service was created or deployed. Render Dashboard inventory, Free plan and Singapore eligibility were not verified. The current local edits are absent from remote `dev`. The owner later authorized the Render Dev implementation, confirmed the service and its Free/Singapore state, and retained auto-deploy Off. Existing Hostless/Aiven/Netlify resources remain unchanged.
+
+## CI/CD and Customer hosting amendment — 2026-12-18
+
+The owner approved proceeding with CI/CD migration and Admin/Customer Workers Dev hosting. The active feature source now replaces the previous Hostless and Netlify deployment steps with a single GitHub Actions controller for Render API and separate Cloudflare Workers. It checks changed-path policy, exact checked-out/current branch SHA, provider terminal states and runtime health/readiness. Provider watermarks use new Render/Cloudflare namespaces and are written only after successful verification. It does not run migrations or seed data. Feature pushes run quality only, while provider deploy jobs are limited to `dev` pushes or manual dispatch. Customer automatic deployment remains disabled until the owner has deployed and accepted the Customer Worker. Existing Hostless/Netlify resources remain available for rollback.
+
+The owner reserved direct Customer deployment. The active feature branch is prepared with Vinext 1.4.9, Cloudflare Vite plugin 1.68.0 and Wrangler 4.160.1. Compatibility check reported 13 supported APIs, 2 partial and 0 unsupported. Customer tests, lint, typecheck, standard build, Vinext build and Wrangler dry-run passed locally. The changes are limited to deployment configuration/dependencies and do not modify Customer UI or business logic. The app reads `NEXT_PUBLIC_API_BASE_URL` for server-side catalog API calls and `NEXT_PUBLIC_SITE_URL` for product canonical metadata. `web-lot-chuot-customer-dev` has not yet been deployed, so its URL, deployment/version ID, source SHA and live smoke results remain unknown. No Render `CUSTOMER_ORIGIN` change has been made.
+
+GitHub Actions live activation awaits repository secrets `RENDER_API_KEY` and `CLOUDFLARE_API_TOKEN`, plus variables `RENDER_SERVICE_ID`, `CLOUDFLARE_ACCOUNT_ID`, `NEXT_PUBLIC_API_BASE_URL`, `NEXT_PUBLIC_SITE_URL` and `CUSTOMER_CLOUDFLARE_AUTODEPLOY_ENABLED=false`. Local policy/provider tests passed. The full workspace suite passed 161/161 after limiting Backend Vitest to four workers. No real Actions deploy run has yet verified credentials or provider behavior. Customer cart/auth/order flows remain preview behavior, without guest-cart cookies, a BFF or real checkout. Extended cold-start/sleep recovery and resource optimization were explicitly deferred for this Dev phase. No merge to `dev` or paid service is included.

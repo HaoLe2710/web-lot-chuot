@@ -2,20 +2,20 @@
 
 **Reviewed:** 2026-12-18
 **Current workflow:** `.github/workflows/ci.yml`
-**Readiness:** **READY WITH CONDITIONS** to implement after Render and Worker services exist. No workflow or provider setting was changed in this task.
+**Readiness:** **SOURCE IMPLEMENTED, PROVIDER ACTIVATION PENDING.** Render and Admin services exist. Customer Worker source preparation is complete locally, while live Customer deployment and Actions provider verification remain pending. The new workflow is in the feature working tree and its policy/provider clients have local tests.
 
 ## Current pipeline
 
-The current GitHub Actions pipeline:
+Before this phase, the GitHub Actions pipeline:
 
 1. Runs on `main`, `dev`, pull requests, and manual dispatch with selectable Dev targets.
 2. Installs root pnpm 11.9.0 and Node 22.18.0 with frozen lockfile. Runs lint, typecheck, unit tests, deployment policy tests and monorepo build.
-3. Reads cached SHA watermarks and computes independent Backend, Admin and Customer deployment targets from changed paths and explicit manual selection.
-4. Refuses stale `dev` commits by checking the remote `dev` SHA before deployment.
-5. Uses concurrency groups. Backend deploys exact commit and waits for Hostless readiness. Admin and Customer trigger Netlify build hooks and poll for published deployment matching expected commit and branch.
-6. Saves watermarks only after verification. Frontend deploys wait for a selected Backend deploy to pass exact SHA and readiness checks.
+3. Read old cached Hostless/Netlify SHA watermarks and computed per-app deployment targets from changed paths and manual selection.
+4. Refused stale `dev` commits by checking the remote `dev` SHA before deployment.
+5. Used concurrency groups. Backend deployed through Hostless; Admin and Customer used Netlify build hooks and published-deployment polling.
+6. Saved old provider watermarks after verification. Frontend deploys waited for a selected Backend deploy to pass SHA and readiness checks.
 
-Workflow and `.github/scripts` are active implementation. [Run 49851918111](https://github.com/HaoLe2710/web-lot-chuot/actions/runs/49851918111) verifies Netlify Admin and Customer at exact `44d4e5de510cc1aecf11934a36095306b929dd53` on 2026-12-16. Backend's last recorded exact deployment is Hostless at `2df513db6a48f7fdc57142e9548abc8744a917f0` in [run 46680959901](https://github.com/HaoLe2710/web-lot-chuot/actions/runs/46680959901) on 2026-12-01.
+Historical evidence includes [Run 49851918111](https://github.com/HaoLe2710/web-lot-chuot/actions/runs/49851918111) for Netlify Admin and Customer SHA `44d4e5de510cc1aecf11934a36095306b929dd53` on 2026-12-16 and [run 46680959901](https://github.com/HaoLe2710/web-lot-chuot/actions/runs/46680959901) for Hostless Backend SHA `2df513db6a48f7fdc57142e9548abc8744a917f0` on 2026-12-01. Those old watermark namespaces do not establish Render or Cloudflare deployment state.
 
 ## Target pipeline design
 
@@ -58,7 +58,7 @@ Render official API reference accepts `commitId`, with a warning that it does no
 | Method | Strength | Caution | Plan |
 |---|---|---|---|
 | Workers Builds | Integrated Git-based build and deployment | Second automation controller beside current GitHub Actions. May deploy based on branch push before target policy completes. | Do not enable while GitHub Actions owns deployment. |
-| Chosen adapter CLI from Actions | Reuses current quality, path filters, stale SHA guard, concurrency, and secrets control | Use Wrangler for OpenNext, or vinext's Cloudflare deploy command and `cf` CLI when vinext is selected. Record provider version metadata to correlate source SHA. | **Preferred**. Build and publish Admin and Customer as separate Worker services after quality and target gates. |
+| Chosen adapter CLI from Actions | Reuses current quality, path filters, stale SHA guard, concurrency, and secrets control | Use the verified Vinext Vite/Cloudflare plugin configuration and Wrangler-generated Worker configuration. Record deployment ID, version ID and source SHA. | **Selected for both applications**. Admin was already deployed manually; Customer compatibility/build/dry-run passed locally. Customer is a separate Worker service and remains undeployed until owner action. |
 
 Cloudflare docs support both Workers Builds and external CI such as GitHub Actions. Current project shape favors one external workflow for consistent exact-SHA controls.
 
@@ -129,3 +129,30 @@ No secret values were printed, read for this report, set, or rotated. Existing c
 Official deployment references were checked 2026-12-17. Updated Render limits and Supabase connection/security references were rechecked 2026-12-18. Sources include [Render deploy docs](https://render.com/docs/deploys), [Render exact-commit API](https://api-docs.render.com/reference/create-deploy), [Cloudflare CI/CD](https://developers.cloudflare.com/workers/ci-cd/), [Workers external GitHub Actions](https://developers.cloudflare.com/workers/ci-cd/external-cicd/github-actions/), [Cloudflare Worker limits](https://developers.cloudflare.com/workers/platform/limits/), [Supabase connection modes](https://supabase.com/docs/guides/database/connecting-to-postgres), and [Supabase Data API security](https://supabase.com/docs/guides/api/securing-your-api).
 
 Detailed run steps are in [execution and cutover runbook](06-execution-and-cutover-runbook.md). The readiness summary is in [08-final-readiness-report.md](08-final-readiness-report.md).
+
+## Current implementation update — 2026-12-18
+
+The new `.github/workflows/ci.yml`, committed locally as `514775b801e66d61b1ea8ba91ed4a7691f776458`, keeps GitHub Actions as the sole deployment controller. It targets Render via the Render API and separate Admin/Customer Workers via Wrangler. It restores/saves only `dev-render-backend-*`, `dev-cloudflare-admin-*` and `dev-cloudflare-customer-*` cache watermarks. It does not read Hostless or Netlify watermarks. The existing manual selections remain `backend-admin`, `all`, `backend`, `customer`, `admin` and `both`. Follow-up commits `4e24bf5ddc35ede1c18bf26b229df11fbc765a24` and `c939c94ad244c4f9b9b6a79175198602cbf49466` limit Backend Vitest workers and run quality checks on feature pushes. Feature pushes do not deploy; provider jobs remain restricted to `dev` pushes and manual dispatch.
+
+Each provider job checks that the remote selected branch still points to the workflow's full 40-character SHA. Per-provider concurrency groups prevent overlapping deploys. Render checks that auto-deploy is Off, creates a deployment with `commitId`, polls through terminal state, verifies the reported commit and GETs health plus readiness before updating its watermark. It does not run migrations or seeds. Cloudflare builds the checked-out source, verifies generated Worker config and source SHA, runs Wrangler dry-run, deploys separate Admin/Customer targets, then verifies the 100% deployment ID/version ID and `source-sha:<SHA>` annotation. Customer smoke requests must pass before its watermark can be saved. Customer automatic deployment is gated by repository variable `CUSTOMER_CLOUDFLARE_AUTODEPLOY_ENABLED`, which remains `false` until the owner completes the live deployment and smoke test. Frontend deploys wait for Render readiness whenever Render is in the same selected deployment set.
+
+Local policy/provider tests cover target/path selection, missing tokens/configuration, stale branch SHA, API failure, unknown/failed deployment status and provider polling timeout. YAML parsing, monorepo checks, Vinext builds and Wrangler dry-runs passed locally. A first workspace test run hit the Backend startup test's five-second timeout under concurrent workers. Limiting the Backend suite to four Vitest workers resolved the contention; `pnpm test` then passed all 161 tests. Lint, typecheck and 27 provider/policy tests also passed. GitHub Actions has not yet run with real Render/Cloudflare secrets and variables, so its cloud execution remains unverified.
+
+### Actions configuration
+
+In GitHub, open repository **Settings → Secrets and variables → Actions**. Add these repository secrets using the **Secrets** tab:
+
+- `RENDER_API_KEY`, scoped to the Render service/deploy operation when available.
+- `CLOUDFLARE_API_TOKEN`, account-scoped to only the Admin and Customer Worker resources with Workers edit/deploy permissions. Do not use the Global API Key. Cloudflare documents the Workers Editor role for deployment automation in its [Workers authorization guidance](https://developers.cloudflare.com/workers/authorization/).
+
+Add these repository variables using the **Variables** tab:
+
+- `RENDER_SERVICE_ID`, the service identifier from the Render service dashboard.
+- `CLOUDFLARE_ACCOUNT_ID`, the account identifier for the Workers account.
+- `NEXT_PUBLIC_API_BASE_URL`, exactly `https://web-lot-chuot-api-dev.onrender.com`.
+- `NEXT_PUBLIC_SITE_URL`, the exact Customer `workers.dev` origin after Wrangler confirms it.
+- `CUSTOMER_CLOUDFLARE_AUTODEPLOY_ENABLED`, set to `false` initially.
+
+No database credentials, Admin password, JWT secret, or Customer credential belongs in GitHub Actions. GitHub's current repository UI path is documented in [GitHub Actions secrets](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-secrets) and [workflow variables](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-variables).
+
+The owner reserved the first Customer deployment. Do not enable Customer auto-deploy until the real Worker URL is confirmed and its read-only smoke checks pass. Retain old Hostless/Netlify services and rollback settings until each replacement has its own accepted release window. No Cloudflare custom domain, Git integration, paid plan, or Render auto-deploy is part of this workflow.
