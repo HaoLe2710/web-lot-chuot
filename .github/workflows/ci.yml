@@ -4,6 +4,20 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      deployment_set:
+        description: Dev deployment set to run after CI passes
+        required: true
+        default: backend-admin
+        type: choice
+        options:
+          - backend-admin
+          - all
+          - backend
+          - customer
+          - admin
+          - both
 
 permissions:
   contents: read
