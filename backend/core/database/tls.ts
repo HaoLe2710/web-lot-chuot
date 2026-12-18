@@ -110,7 +110,7 @@ export function normalizeDatabaseUrlForTls(databaseUrl: string): string {
 
 function validateCaCertificate(contents: string, source: string): string {
   if (!contents.trim()) {
-    throw new DatabaseTlsConfigurationError('DATABASE_CA_EMPTY', `Aiven CA certificate is empty: ${source}.`);
+    throw new DatabaseTlsConfigurationError('DATABASE_CA_EMPTY', `PostgreSQL CA certificate is empty: ${source}.`);
   }
 
   const blocks = [
@@ -119,7 +119,7 @@ function validateCaCertificate(contents: string, source: string): string {
   if (blocks.length === 0) {
     throw new DatabaseTlsConfigurationError(
       'DATABASE_CA_PEM_MISSING',
-      `Aiven CA certificate contains no PEM certificate: ${source}.`,
+      `PostgreSQL CA certificate contains no PEM certificate: ${source}.`,
     );
   }
 
@@ -130,7 +130,7 @@ function validateCaCertificate(contents: string, source: string): string {
   } catch {
     throw new DatabaseTlsConfigurationError(
       'DATABASE_CA_INVALID',
-      `Aiven CA certificate is not a valid CA bundle: ${source}.`,
+      `PostgreSQL CA certificate is not a valid CA bundle: ${source}.`,
     );
   }
 
@@ -199,8 +199,8 @@ function readCaCertificate(
         : undefined;
     const label =
       code === 'ENOENT'
-        ? `Aiven CA certificate file is missing: ${displayDatabaseSslCaPath(pathValue)}.`
-        : `Aiven CA certificate file cannot be read: ${displayDatabaseSslCaPath(pathValue)}.`;
+        ? `PostgreSQL CA certificate file is missing: ${displayDatabaseSslCaPath(pathValue)}.`
+        : `PostgreSQL CA certificate file cannot be read: ${displayDatabaseSslCaPath(pathValue)}.`;
     throw new DatabaseTlsConfigurationError(
       code === 'ENOENT' ? 'DATABASE_CA_FILE_MISSING' : 'DATABASE_CA_FILE_UNREADABLE',
       label,
@@ -239,7 +239,7 @@ export function buildDatabaseTlsSettings(
   if (!caContents.trim()) {
     throw new DatabaseTlsConfigurationError(
       'DATABASE_CA_EMPTY',
-      `Aiven CA certificate is empty: ${caPath ? displayDatabaseSslCaPath(caPath) : 'DATABASE_SSL_CA_BASE64'}.`,
+      `PostgreSQL CA certificate is empty: ${caPath ? displayDatabaseSslCaPath(caPath) : 'DATABASE_SSL_CA_BASE64'}.`,
     );
   }
 
