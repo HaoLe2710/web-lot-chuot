@@ -9,12 +9,16 @@ import {
   mediaAssets,
   orderItems,
   orders,
+  paymentEvents,
   payments,
+  productionJobs,
   productMedia,
   productTypes,
   productVariants,
   products,
   stockReservations,
+  shipmentEvents,
+  shipments,
   users,
 } from '../database/schema/tables.js';
 import { createEntityId } from '../ids/entity-id.js';
@@ -25,6 +29,7 @@ import type {
   CartSaleLine,
   CommerceStore,
   CommerceTransaction,
+  CreatePaymentInput,
   CreateOrderInput,
   CreateOrderItemInput,
   PublicProductMediaCandidate,
@@ -257,8 +262,22 @@ class DrizzleCommerceStore implements CommerceStore {
     return row;
   }
 
-  async createPayment(input: Pick<typeof payments.$inferSelect, 'orderId' | 'method' | 'provider' | 'status' | 'amount' | 'currency' | 'expiresAt'>) {
-    const [row] = await this.db.insert(payments).values({ id: createEntityId('pay'), ...input }).returning();
+  async createPayment(input: CreatePaymentInput) {
+    const [row] = await this.db.insert(payments).values({ id: createEntityId('pay'), ...input }).returning({
+      id: payments.id,
+      orderId: payments.orderId,
+      method: payments.method,
+      provider: payments.provider,
+      status: payments.status,
+      amount: payments.amount,
+      currency: payments.currency,
+      providerReference: payments.providerReference,
+      confirmedBy: payments.confirmedBy,
+      paidAt: payments.paidAt,
+      expiresAt: payments.expiresAt,
+      createdAt: payments.createdAt,
+      updatedAt: payments.updatedAt,
+    });
     if (!row) throw new Error('Payment insert returned no row.');
     return row;
   }
@@ -266,6 +285,13 @@ class DrizzleCommerceStore implements CommerceStore {
   async getOrder(id: string, lock = false) {
     const query = this.db.select().from(orders).where(eq(orders.id, id)).limit(1);
     const [row] = lock ? await query.for('update') : await query;
+    return row ?? null;
+  }
+
+  async getOrderForGuest(id: string, tokenHash: string) {
+    const [row] = await this.db.select().from(orders).where(and(
+      eq(orders.id, id), eq(orders.guestAccessTokenHash, tokenHash),
+    )).limit(1);
     return row ?? null;
   }
 
@@ -302,8 +328,105 @@ class DrizzleCommerceStore implements CommerceStore {
 
   async listPayments(orderIds: string[]) {
     if (orderIds.length === 0) return [];
-    return this.db.select().from(payments).where(inArray(payments.orderId, orderIds))
+    return this.db.select({
+      id: payments.id,
+      orderId: payments.orderId,
+      method: payments.method,
+      provider: payments.provider,
+      status: payments.status,
+      amount: payments.amount,
+      currency: payments.currency,
+      providerReference: payments.providerReference,
+      confirmedBy: payments.confirmedBy,
+      paidAt: payments.paidAt,
+      expiresAt: payments.expiresAt,
+      createdAt: payments.createdAt,
+      updatedAt: payments.updatedAt,
+    }).from(payments).where(inArray(payments.orderId, orderIds))
       .orderBy(desc(payments.createdAt), desc(payments.id));
+  }
+
+  async getPayment(id: string, lock = false) {
+    const query = this.db.select().from(payments).where(eq(payments.id, id)).limit(1);
+    const [row] = lock ? await query.for('update') : await query;
+    return row ?? null;
+  }
+
+  async updatePayment(id: string, input: Pick<typeof payments.$inferSelect, 'status' | 'paidAt' | 'failureReason'>) {
+    const [row] = await this.db.update(payments).set({ ...input, updatedAt: new Date() })
+      .where(eq(payments.id, id)).returning();
+    return row ?? null;
+  }
+
+  async createPaymentEvent(input: Omit<typeof paymentEvents.$inferInsert, 'id' | 'createdAt'>) {
+    const [row] = await this.db.insert(paymentEvents).values({ id: createEntityId('pev'), ...input }).returning();
+    if (!row) throw new Error('Payment event insert returned no row.');
+    return row;
+  }
+
+  async getPaymentEvent(provider: string, providerEventId: string) {
+    const [row] = await this.db.select().from(paymentEvents).where(and(
+      eq(paymentEvents.provider, provider), eq(paymentEvents.providerEventId, providerEventId),
+    )).limit(1);
+    return row ?? null;
+  }
+
+  async listPaymentEvents(paymentId: string) {
+    return this.db.select().from(paymentEvents).where(eq(paymentEvents.paymentId, paymentId))
+      .orderBy(asc(paymentEvents.eventAt), asc(paymentEvents.createdAt), asc(paymentEvents.id));
+  }
+
+  async getShipmentByOrderId(orderId: string, lock = false) {
+    const query = this.db.select().from(shipments).where(eq(shipments.orderId, orderId)).limit(1);
+    const [row] = lock ? await query.for('update') : await query;
+    return row ?? null;
+  }
+
+  async getShipment(id: string, lock = false) {
+    const query = this.db.select().from(shipments).where(eq(shipments.id, id)).limit(1);
+    const [row] = lock ? await query.for('update') : await query;
+    return row ?? null;
+  }
+
+  async createShipment(input: Pick<typeof shipments.$inferInsert, 'orderId' | 'provider' | 'trackingNumber' | 'status'>) {
+    const [row] = await this.db.insert(shipments).values({ id: createEntityId('shp'), ...input }).returning();
+    if (!row) throw new Error('Shipment insert returned no row.');
+    return row;
+  }
+
+  async updateShipment(id: string, input: Pick<typeof shipments.$inferSelect, 'status' | 'failureReason' | 'pickedUpAt' | 'deliveredAt'>) {
+    const [row] = await this.db.update(shipments).set({ ...input, updatedAt: new Date() })
+      .where(eq(shipments.id, id)).returning();
+    return row ?? null;
+  }
+
+  async createShipmentEvent(input: Omit<typeof shipmentEvents.$inferInsert, 'id' | 'createdAt'>) {
+    const [row] = await this.db.insert(shipmentEvents).values({ id: createEntityId('sev'), ...input }).returning();
+    if (!row) throw new Error('Shipment event insert returned no row.');
+    return row;
+  }
+
+  async getShipmentEvent(provider: string, providerEventId: string) {
+    const [row] = await this.db.select().from(shipmentEvents).where(and(
+      eq(shipmentEvents.provider, provider), eq(shipmentEvents.providerEventId, providerEventId),
+    )).limit(1);
+    return row ?? null;
+  }
+
+  async listShipmentEvents(shipmentId: string, appliedOnly = false) {
+    const conditions = [eq(shipmentEvents.shipmentId, shipmentId)];
+    if (appliedOnly) conditions.push(eq(shipmentEvents.processingResult, 'APPLIED'));
+    return this.db.select().from(shipmentEvents).where(and(...conditions))
+      .orderBy(asc(shipmentEvents.occurredAt), asc(shipmentEvents.createdAt), asc(shipmentEvents.id));
+  }
+
+  async listProductionJobs(orderId: string, lock = false) {
+    const orderItemIds = this.db.select({ id: orderItems.id }).from(orderItems)
+      .where(eq(orderItems.orderId, orderId));
+    const query = this.db.select().from(productionJobs)
+      .where(inArray(productionJobs.orderItemId, orderItemIds))
+      .orderBy(asc(productionJobs.orderItemId), asc(productionJobs.id));
+    return lock ? query.for('update') : query;
   }
 
   async listReservations(orderId: string, lock = false) {

@@ -153,6 +153,10 @@ export async function runApiStartup(
         { CartService },
         { CheckoutService },
         { OrderService },
+        { MockPaymentProvider },
+        { PaymentService },
+        { MockShipmentProvider },
+        { ShipmentService },
       ] = await Promise.all([
         import('../core/repositories/drizzle-catalog-store.js'),
         import('../core/repositories/drizzle-identity-store.js'),
@@ -164,16 +168,24 @@ export async function runApiStartup(
         import('../ecommerce/cart/cart-service.js'),
         import('../ecommerce/checkout/checkout-service.js'),
         import('../ecommerce/orders/order-service.js'),
+        import('../ecommerce/payments/mock-payment-provider.js'),
+        import('../ecommerce/payments/payment-service.js'),
+        import('../ecommerce/shipments/mock-shipment-provider.js'),
+        import('../ecommerce/shipments/shipment-service.js'),
       ]);
       const catalogStore = createDrizzleCatalogStore(database.db);
       identityStore = createDrizzleIdentityStore(database.db);
       inventory = new InventoryService(createDrizzleInventoryStore(database.db), catalogStore);
       const commerceStore = createDrizzleCommerceStore(database.db);
       const cart = new CartService(commerceStore, storage);
+      const mockPaymentProvider = new MockPaymentProvider();
+      const mockShipmentProvider = new MockShipmentProvider();
       commerce = {
         cart,
-        checkout: new CheckoutService(commerceStore, cart, inventory, config.commercePolicy),
+        checkout: new CheckoutService(commerceStore, cart, inventory, config.commercePolicy, mockPaymentProvider),
         orders: new OrderService(commerceStore, inventory, config.commercePolicy),
+        payments: new PaymentService(commerceStore, mockPaymentProvider, config.commercePolicy.mockPaymentEnabled),
+        shipments: new ShipmentService(commerceStore, mockShipmentProvider, config.commercePolicy.mockShipmentEnabled),
       };
       const { ProductMediaService } = await import('../ecommerce/catalog/product-media-service.js');
       const { MediaPathResolver } = await import('../core/shared/media-path-resolver.js');

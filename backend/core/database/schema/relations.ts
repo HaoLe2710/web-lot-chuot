@@ -11,6 +11,7 @@ import {
   mediaAssets,
   orderItems,
   orders,
+  paymentEvents,
   payments,
   permissions,
   productCategories,
@@ -25,6 +26,8 @@ import {
   roles,
   stockMovements,
   stockReservations,
+  shipmentEvents,
+  shipments,
   userAuthProviders,
   userCredentials,
   userRoles,
@@ -213,6 +216,7 @@ export const ordersRelations = relations(orders, ({ many, one }) => ({
   user: one(users, { fields: [orders.userId], references: [users.id] }),
   items: many(orderItems),
   payments: many(payments),
+  shipments: many(shipments),
 }));
 
 export const orderItemsRelations = relations(orderItems, ({ one }) => ({
@@ -237,11 +241,27 @@ export const orderItemsRelations = relations(orderItems, ({ one }) => ({
 
 export const paymentsRelations = relations(payments, ({ one }) => ({
   order: one(orders, { fields: [payments.orderId], references: [orders.id] }),
+  events: many(paymentEvents),
   confirmedBy: one(users, {
     fields: [payments.confirmedBy],
     references: [users.id],
     relationName: 'payment_confirmer',
   }),
+}));
+
+export const paymentEventsRelations = relations(paymentEvents, ({ one }) => ({
+  payment: one(payments, { fields: [paymentEvents.paymentId], references: [payments.id] }),
+  actor: one(users, { fields: [paymentEvents.actorUserId], references: [users.id] }),
+}));
+
+export const shipmentsRelations = relations(shipments, ({ many, one }) => ({
+  order: one(orders, { fields: [shipments.orderId], references: [orders.id] }),
+  events: many(shipmentEvents),
+}));
+
+export const shipmentEventsRelations = relations(shipmentEvents, ({ one }) => ({
+  shipment: one(shipments, { fields: [shipmentEvents.shipmentId], references: [shipments.id] }),
+  actor: one(users, { fields: [shipmentEvents.actorUserId], references: [users.id] }),
 }));
 
 export const stockReservationsRelations = relations(stockReservations, ({ one }) => ({

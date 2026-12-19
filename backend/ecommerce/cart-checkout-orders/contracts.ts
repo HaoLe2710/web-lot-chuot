@@ -61,7 +61,7 @@ export const CheckoutQuoteSchema = Type.Object({
   shippingFee: VndAmountSchema,
   taxAmount: VndAmountSchema,
   totalAmount: VndAmountSchema,
-  paymentMethods: Type.Array(Type.Literal('COD')),
+  paymentMethods: Type.Array(Type.Union([Type.Literal('COD'), Type.Literal('MOCK_PAYMENT')])),
   blockers: Type.Array(Type.Object({ code: Type.String(), message: Type.String() }, { additionalProperties: false })),
   items: Type.Array(Type.Object({
     itemId: Type.String(), productName: Type.String(), variantSku: Type.String(), quantity: Type.Integer(),
@@ -72,13 +72,13 @@ export const CheckoutQuoteSchema = Type.Object({
 
 export const CheckoutOptionsSchema = Type.Object({
   checkoutAvailable: Type.Boolean(),
-  paymentMethods: Type.Array(Type.Object({ code: Type.Literal('COD'), label: Type.String() }, { additionalProperties: false })),
+  paymentMethods: Type.Array(Type.Object({ code: Type.Union([Type.Literal('COD'), Type.Literal('MOCK_PAYMENT')]), label: Type.String() }, { additionalProperties: false })),
 }, { additionalProperties: false });
 
 export const CheckoutCreateSchema = Type.Object({
   cartId: Type.String({ minLength: 3, maxLength: 32 }),
   quoteVersion: Type.String({ minLength: 64, maxLength: 64 }),
-  paymentMethod: Type.Literal('COD'),
+  paymentMethod: Type.Union([Type.Literal('COD'), Type.Literal('MOCK_PAYMENT')]),
   contact: Type.Object({
     recipientName: Type.String({ minLength: 1, maxLength: 160 }),
     phone: Type.String({ minLength: 7, maxLength: 32 }),
@@ -100,7 +100,16 @@ export const CheckoutIdempotencyHeadersSchema = Type.Object({
 
 export const CheckoutResultSchema = Type.Object({
   id: Type.String(), orderNumber: Type.String(), status: Type.String(), currency: Type.String(), totalAmount: Type.String(),
-  payment: Type.Union([Type.Null(), Type.Object({ method: Type.String(), status: Type.String() }, { additionalProperties: false })]),
+  payment: Type.Union([Type.Null(), Type.Object({
+    id: Type.String(), method: Type.String(), status: Type.String(), provider: Type.Union([Type.String(), Type.Null()]),
+    transactionReference: Type.Union([Type.String(), Type.Null()]), amount: Type.String(), currency: Type.String(),
+  }, { additionalProperties: false })]),
+}, { additionalProperties: false });
+
+const PaymentSummarySchema = Type.Object({
+  id: Type.String(), method: Type.String(), provider: Type.Union([Type.String(), Type.Null()]), status: Type.String(),
+  amount: Type.String(), currency: Type.String(), transactionReference: Type.Union([Type.String(), Type.Null()]),
+  paidAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
 }, { additionalProperties: false });
 
 export const GuestOrderLookupSchema = Type.Object({
@@ -114,7 +123,7 @@ export const GuestOrderEnvelopeSchema = Type.Object({
     shippingAddress: JsonObjectSchema,
     pricing: Type.Object({ currency: Type.String(), subtotalAmount: Type.String(), discountAmount: Type.String(), shippingFee: Type.String(), taxAmount: Type.String(), totalAmount: Type.String() }, { additionalProperties: false }),
     items: Type.Array(Type.Object({ productSnapshot: JsonObjectSchema, quantity: Type.Integer(), unitPrice: Type.String(), lineTotal: Type.String() }, { additionalProperties: false })),
-    payments: Type.Array(Type.Object({ method: Type.String(), status: Type.String(), amount: Type.String(), currency: Type.String(), paidAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]) }, { additionalProperties: false })),
+    payments: Type.Array(PaymentSummarySchema),
     createdAt: Type.String({ format: 'date-time' }),
   }, { additionalProperties: false }),
 }, { additionalProperties: false });
@@ -126,7 +135,7 @@ export const AdminOrderQuerySchema = Type.Object({
   customerSearch: Type.Optional(Type.String({ minLength: 1, maxLength: 120 })),
   status: Type.Optional(Type.Union([Type.Literal('PENDING'), Type.Literal('CONFIRMED'), Type.Literal('PROCESSING'), Type.Literal('SHIPPED'), Type.Literal('COMPLETED'), Type.Literal('CANCELLED')])) ,
   paymentStatus: Type.Optional(Type.Union([Type.Literal('PENDING'), Type.Literal('SUCCEEDED'), Type.Literal('FAILED'), Type.Literal('EXPIRED'), Type.Literal('CANCELLED')])) ,
-  paymentMethod: Type.Optional(Type.Union([Type.Literal('COD'), Type.Literal('BANK_TRANSFER'), Type.Literal('ONLINE')])) ,
+  paymentMethod: Type.Optional(Type.Union([Type.Literal('COD'), Type.Literal('BANK_TRANSFER'), Type.Literal('ONLINE'), Type.Literal('MOCK_PAYMENT')])) ,
   createdFrom: Type.Optional(Type.String({ format: 'date-time' })),
   createdTo: Type.Optional(Type.String({ format: 'date-time' })),
   sort: Type.Optional(Type.Union([Type.Literal('createdAt'), Type.Literal('-createdAt'), Type.Literal('orderNumber'), Type.Literal('-orderNumber'), Type.Literal('total'), Type.Literal('-total')])),
@@ -163,7 +172,7 @@ export const AdminOrderDetailEnvelopeSchema = Type.Object({
     shippingAddress: JsonObjectSchema,
     pricing: Type.Object({ currency: Type.String(), subtotalAmount: Type.String(), discountAmount: Type.String(), shippingFee: Type.String(), taxAmount: Type.String(), totalAmount: Type.String() }, { additionalProperties: false }),
     items: Type.Array(Type.Object({ id: Type.String(), productSnapshot: JsonObjectSchema, quantity: Type.Integer(), unitPrice: Type.String(), lineTotal: Type.String(), reservation: Type.Union([Type.Null(), Type.Object({ id: Type.String(), status: Type.String(), quantity: Type.Integer() }, { additionalProperties: false })]) }, { additionalProperties: false })),
-    payments: Type.Array(Type.Object({ method: Type.String(), status: Type.String(), amount: Type.String(), currency: Type.String(), paidAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]) }, { additionalProperties: false })),
+    payments: Type.Array(PaymentSummarySchema),
     reservationsByInventory: Type.Array(Type.Object({ inventoryItemId: Type.String(), code: Type.Union([Type.String(), Type.Null()]), name: Type.Union([Type.String(), Type.Null()]), unit: Type.Union([Type.String(), Type.Null()]), specifications: JsonObjectSchema, totalQuantity: Type.Integer(), heldQuantity: Type.Integer(), releasedQuantity: Type.Integer(), consumedQuantity: Type.Integer() }, { additionalProperties: false })),
     history: Type.Array(Type.Object({ id: Type.String(), action: Type.String(), at: Type.String({ format: 'date-time' }), actor: Type.Union([Type.Null(), Type.Object({ id: Type.String(), displayName: Type.Union([Type.String(), Type.Null()]), email: Type.String() }, { additionalProperties: false })]), details: JsonObjectSchema }, { additionalProperties: false })),
     allowedActions: Type.Array(Type.String()), actionStates: Type.Array(OrderActionStateSchema),
@@ -173,6 +182,73 @@ export const AdminOrderDetailEnvelopeSchema = Type.Object({
 
 export const OrderHistoryEnvelopeSchema = Type.Object({
   data: Type.Array(Type.Object({ id: Type.String(), action: Type.String(), at: Type.String({ format: 'date-time' }), actor: Type.Union([Type.Null(), Type.Object({ id: Type.String(), displayName: Type.Union([Type.String(), Type.Null()]), email: Type.String() }, { additionalProperties: false })]), details: JsonObjectSchema }, { additionalProperties: false })),
+}, { additionalProperties: false });
+
+export const MockPaymentEventSchema = Type.Object({
+  eventId: Type.String({ minLength: 8, maxLength: 200, pattern: '^[A-Za-z0-9._:-]+$' }),
+  transactionReference: Type.String({ minLength: 8, maxLength: 200 }),
+  type: Type.Union([Type.Literal('SUCCEEDED'), Type.Literal('FAILED'), Type.Literal('EXPIRED')]),
+  occurredAt: Type.String({ format: 'date-time' }),
+  amountMinorUnits: Type.String({ pattern: '^[1-9][0-9]{0,17}$' }),
+  currency: Type.String({ pattern: '^[A-Z]{3}$' }),
+  failureReason: Type.Optional(Type.Union([Type.Literal('MOCK_DECLINED'), Type.Literal('MOCK_PROVIDER_ERROR')])),
+}, {
+  additionalProperties: false,
+  examples: [{
+    eventId: 'payment-event-0001', transactionReference: 'mockpay_reference_from_checkout', type: 'SUCCEEDED',
+    occurredAt: '2026-12-20T12:00:00.000Z', amountMinorUnits: '125000', currency: 'VND',
+  }],
+});
+
+export const MockShipmentEventSchema = Type.Object({
+  eventId: Type.String({ minLength: 8, maxLength: 200, pattern: '^[A-Za-z0-9._:-]+$' }),
+  status: Type.Union([
+    Type.Literal('WAITING_PICKUP'), Type.Literal('PICKED_UP'), Type.Literal('IN_TRANSIT'),
+    Type.Literal('OUT_FOR_DELIVERY'), Type.Literal('DELIVERED'), Type.Literal('DELIVERY_FAILED'),
+  ]),
+  occurredAt: Type.String({ format: 'date-time' }),
+  location: Type.Optional(Type.String({ minLength: 7, maxLength: 120, pattern: '^MOCK: .+' })),
+}, {
+  additionalProperties: false,
+  examples: [{
+    eventId: 'shipment-event-0001', status: 'WAITING_PICKUP', occurredAt: '2026-12-20T12:00:00.000Z',
+    location: 'MOCK: Fulfillment center',
+  }],
+});
+
+export const PaymentsEnvelopeSchema = Type.Object({ data: Type.Array(PaymentSummarySchema) }, { additionalProperties: false });
+
+export const PaymentEventEnvelopeSchema = Type.Object({
+  data: Type.Array(Type.Object({
+    id: Type.String(), paymentId: Type.String(), provider: Type.String(), eventId: Type.String(), eventType: Type.String(),
+    occurredAt: Type.String({ format: 'date-time' }), previousStatus: Type.String(), newStatus: Type.Union([Type.String(), Type.Null()]),
+    processingResult: Type.String(), resultCode: Type.Union([Type.String(), Type.Null()]), source: Type.String(),
+    amountMinorUnits: Type.String(), currency: Type.String(), transactionReference: Type.String(),
+    failureReason: Type.Union([Type.String(), Type.Null()]), createdAt: Type.String({ format: 'date-time' }),
+  }, { additionalProperties: false }))
+}, { additionalProperties: false });
+
+export const MockEventResultEnvelopeSchema = Type.Object({
+  data: Type.Object({ id: Type.String(), processingResult: Type.String(), status: Type.String(), resultCode: Type.Union([Type.String(), Type.Null()]) }, { additionalProperties: false }),
+}, { additionalProperties: false });
+
+const ShipmentSummarySchema = Type.Object({
+  id: Type.String(), orderId: Type.String(), provider: Type.String(), trackingNumber: Type.String(), status: Type.String(),
+  failureReason: Type.Union([Type.String(), Type.Null()]), pickedUpAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
+  deliveredAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]), createdAt: Type.String({ format: 'date-time' }),
+  updatedAt: Type.String({ format: 'date-time' }), isMockData: Type.Literal(true),
+}, { additionalProperties: false });
+
+export const ShipmentEnvelopeSchema = Type.Object({ data: Type.Union([ShipmentSummarySchema, Type.Null()]) }, { additionalProperties: false });
+
+export const ShipmentEventEnvelopeSchema = Type.Object({
+  data: Type.Array(Type.Object({
+    id: Type.String(), shipmentId: Type.String(), eventId: Type.String(), status: Type.String(),
+    occurredAt: Type.String({ format: 'date-time' }), description: Type.String(), location: Type.Union([Type.String(), Type.Null()]),
+    previousStatus: Type.String(), newStatus: Type.Union([Type.String(), Type.Null()]), processingResult: Type.String(),
+    resultCode: Type.Union([Type.String(), Type.Null()]), source: Type.String(), createdAt: Type.String({ format: 'date-time' }),
+    isMockData: Type.Literal(true),
+  }, { additionalProperties: false }))
 }, { additionalProperties: false });
 
 export const CommandResultEnvelopeSchema = Type.Object({ data: Type.Object({ id: Type.String(), orderNumber: Type.String(), status: Type.String() }, { additionalProperties: false }) }, { additionalProperties: false });

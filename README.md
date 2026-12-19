@@ -1,6 +1,6 @@
 # POD Commerce Foundation
 
-This workspace contains the Fastify backend foundation, the Vietnam Customer app, the Admin app, and shared generated frontend contracts. Identity/RBAC, Catalog, Inventory V2, Product Media, Guest Cart, Checkout, Order Management, OpenAPI and Admin UI have source implementations with different levels of verification. Full checkout, transaction, Customer API and browser acceptance remains incomplete. Payment integration, production artwork rendering and fulfillment are not established as complete.
+This workspace contains the Fastify backend foundation, the Vietnam Customer app, the Admin app, and shared generated frontend contracts. Identity/RBAC, Catalog, Inventory V2, Product Media, Guest Cart, Checkout, Order Management, OpenAPI and Admin UI have source implementations with different levels of verification. Phase 4 adds Dev-gated Mock Payment and Mock Shipment APIs. The real payment and carrier providers, production workflow, cloud migration, and runtime acceptance remain incomplete. Admin and Customer UI integration is a later task.
 
 ## Start locally
 

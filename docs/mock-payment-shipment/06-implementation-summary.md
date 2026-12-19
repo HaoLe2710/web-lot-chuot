@@ -1,0 +1,28 @@
+# Mock Payment and Shipment implementation summary
+
+## Source implementation
+
+Phase 4 adds a Dev-only Mock Payment provider and Mock Shipment provider, checkout support for `MOCK_PAYMENT`, payment event processing and history, shipment creation and tracking, route-level access controls, additive schema migration `0004`, Admin permission definitions, generated OpenAPI contracts, tests, and project handoff documents.
+
+Mock flags default to false. Enabling either flag requires an explicit `DEPLOYMENT_ENVIRONMENT=dev`, including on a Render process with `NODE_ENV=production`. Payment events do not change order or inventory state. Shipment creation and pickup remain behind the existing production and consumed-reservation gates.
+
+## Verification status
+
+- `pnpm --filter @pod/backend lint` passed.
+- `pnpm exec eslint frontend/global/src/api/schema.d.ts` passed.
+- `pnpm api:types` passed and generated `backend/openapi.json` plus `frontend/global/src/api/schema.d.ts` from the TypeBox routes.
+- `git diff --check` passed. Line-ending conversion warnings were reported for generated/edited files.
+- Local application, build, unit tests, integration tests, browser tests, typecheck, Docker, and cloud mutation tests were not run under the task's execution constraints. Test cases were added for GitHub Actions.
+- GitHub Actions verification and deployment evidence will be recorded after the authorized push. Until then, they remain unclaimed.
+- The migration was generated and reviewed but has not been applied to Supabase.
+- Permission definitions were added to source but no cloud permission seed was run.
+- Runtime acceptance remains `PENDING_CLOUD_VERIFICATION`.
+
+## Remaining decisions and limitations
+
+- Shipping/tax values and formulas remain explicit Dev configuration decisions.
+- Payment retry, timeout, refunds, behavior after Mock Payment success, and reservation release after payment failure/expiry remain undefined. Existing order cancellation policy is unchanged and refuses cancellation after a successful payment.
+- The existing Admin confirmation command is COD-only, so a successful Mock Payment order remains `PENDING`. No confirmation policy or command for Mock Payment was added.
+- Shipment redelivery, cancellation, returns, and the production workflow remain undefined or unimplemented.
+- The new table grants for `pod_runtime` must be verified after migration and before enabling flags.
+- Admin and Customer UI integration belongs to a later frontend task. No UI source is changed here.

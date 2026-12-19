@@ -27,6 +27,8 @@ This index points to the canonical knowledge files. AGENTS files own instruction
 
 ## Module and historical evidence
 
+- [Mock Payment and Shipment implementation](mock-payment-shipment/06-implementation-summary.md)
+- [Mock Payment and Shipment frontend handoff](mock-payment-shipment/FRONTEND_API_INTEGRATION.md)
 - [Catalog and Inventory V2](catalog-inventory-v2/06-implementation-summary.md)
 - [Guest cart, checkout, and orders acceptance](cart-checkout-orders/07-acceptance-review.md)
 - [Customer API integration handoff](cart-checkout-orders/CUSTOMER_API_INTEGRATION.md)

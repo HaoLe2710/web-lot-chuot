@@ -157,6 +157,21 @@ describe('checkout quote policy and versioning', () => {
     expect(quote.paymentMethods).toEqual(['COD']);
   });
 
+  it('offers Mock Payment only when enabled and the exact VND total is a whole đồng amount', () => {
+    const enabledPolicy = { ...policy, codEnabled: false, mockPaymentEnabled: true };
+    const quote = buildQuote(cart, enabledPolicy);
+    expect(quote.paymentMethods).toEqual(['MOCK_PAYMENT']);
+    expect(quote.canCheckout).toBe(true);
+
+    const unsupported = buildQuote({
+      ...cart,
+      estimatedSubtotal: '251.50',
+      items: [{ ...cart.items[0]!, currentUnitPrice: '125.75', lineTotal: '251.50' }],
+    }, enabledPolicy);
+    expect(unsupported.paymentMethods).toEqual([]);
+    expect(unsupported.blockers.map(({ code }) => code)).toContain('PAYMENT_METHODS_UNAVAILABLE');
+  });
+
   it('keeps checkout closed until every pricing and payment policy is explicitly configured', () => {
     const quote = buildQuote(cart, { ...policy, codEnabled: false, flatShippingFeeVnd: null, taxAmountVnd: null });
     expect(quote.canCheckout).toBe(false);

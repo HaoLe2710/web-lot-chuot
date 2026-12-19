@@ -10,9 +10,13 @@ import {
   inventoryItems,
   mediaAssets,
   orderItems,
+  paymentEvents,
+  payments,
   productMedia,
   productVariants,
   stockReservations,
+  shipmentEvents,
+  shipments,
 } from '../core/database/schema/index.js';
 
 const expectedTables = [
@@ -29,6 +33,7 @@ const expectedTables = [
   'media_assets',
   'order_items',
   'orders',
+  'payment_events',
   'payments',
   'permissions',
   'product_categories',
@@ -41,6 +46,8 @@ const expectedTables = [
   'refresh_tokens',
   'role_permissions',
   'roles',
+  'shipment_events',
+  'shipments',
   'stock_movements',
   'stock_reservations',
   'user_auth_providers',
@@ -53,7 +60,7 @@ const tableConfigs = applicationTables.map((table) => getTableConfig(table));
 
 describe('Core entity IDs', () => {
   it('generates prefixed 18-character Base58 IDs from the controlled prefix set', () => {
-    expect(ENTITY_ID_PREFIXES).toHaveLength(27);
+    expect(ENTITY_ID_PREFIXES).toHaveLength(30);
     for (const prefix of ENTITY_ID_PREFIXES) {
       const id = createEntityId(prefix);
       expect(id).toMatch(/^[a-z]+_[1-9A-HJ-NP-Za-km-z]{18}$/);
@@ -86,15 +93,15 @@ describe('JSONB and variant key validation', () => {
 });
 
 describe('Drizzle schema and generated migration', () => {
-  it('exports exactly the approved 31 tables with snake_case identifiers', () => {
+  it('exports the commerce schema with snake_case identifiers', () => {
     expect(tableConfigs.map((config) => config.name).sort()).toEqual(expectedTables);
     expect(
       tableConfigs.flatMap((config) => config.columns.map((column) => column.name)).every((name) =>
         /^[a-z][a-z0-9_]*$/.test(name),
       ),
     ).toBe(true);
-    expect(tableConfigs.reduce((count, config) => count + config.foreignKeys.length, 0)).toBe(48);
-    expect(tableConfigs.reduce((count, config) => count + config.checks.length, 0)).toBe(44);
+    expect(tableConfigs.reduce((count, config) => count + config.foreignKeys.length, 0)).toBe(53);
+    expect(tableConfigs.reduce((count, config) => count + config.checks.length, 0)).toBe(63);
   });
 
   it('stores media purpose, provider folder and Product/Variant upload targets independently of storage_key', () => {
@@ -148,6 +155,21 @@ describe('Drizzle schema and generated migration', () => {
       ]),
     );
     expect(getTableConfig(stockReservations).foreignKeys).toHaveLength(2);
+    expect(getTableConfig(payments).columns.map((column) => column.name)).toEqual(expect.arrayContaining([
+      'provider_reference', 'idempotency_key', 'amount_minor_units', 'failure_reason',
+    ]));
+    expect(getTableConfig(payments).checks.map((constraint) => constraint.name)).toEqual(expect.arrayContaining([
+      'payments_mock_method_ck', 'payments_amount_minor_units_ck',
+    ]));
+    expect(getTableConfig(paymentEvents).indexes.map((index) => index.config.name)).toContain('payment_events_provider_event_uq');
+    expect(getTableConfig(paymentEvents).checks.map((constraint) => constraint.name)).toEqual(expect.arrayContaining([
+      'payment_events_type_ck', 'payment_events_currency_ck',
+    ]));
+    expect(getTableConfig(shipments).indexes.map((index) => index.config.name)).toContain('shipments_order_uq');
+    expect(getTableConfig(shipmentEvents).indexes.map((index) => index.config.name)).toContain('shipment_events_provider_event_uq');
+    expect(getTableConfig(shipmentEvents).checks.map((constraint) => constraint.name)).toEqual(expect.arrayContaining([
+      'shipment_events_previous_status_ck', 'shipment_events_location_ck',
+    ]));
     expect(getTableConfig(orderItems).columns.find((column) => column.name === 'product_snapshot')?.dataType).toBe(
       'json',
     );
@@ -160,7 +182,7 @@ describe('Drizzle schema and generated migration', () => {
     const migrationFiles = readdirSync(migrationDirectory)
       .filter((file) => /^\d+.*\.sql$/.test(file))
       .sort();
-    expect(migrationFiles).toHaveLength(4);
+    expect(migrationFiles).toHaveLength(5);
 
     const sql = migrationFiles
       .map((file) => readFileSync(`${migrationDirectory}/${file}`, 'utf8'))
@@ -186,6 +208,19 @@ describe('Drizzle schema and generated migration', () => {
     expect(guestOrderMigration).toMatch(/ADD COLUMN "guest_access_token_hash" char\(64\)/i);
     expect(guestOrderMigration).toMatch(/CREATE INDEX "orders_guest_token_created_idx"/i);
     expect(guestOrderMigration).not.toMatch(/^\s*(?:DROP|TRUNCATE|DELETE\s+FROM|UPDATE\s+\S+\s+SET)\b/im);
+    const paymentShipmentMigrationName = migrationFiles.find((file) => file.startsWith('0004_'));
+    expect(paymentShipmentMigrationName).toBeDefined();
+    const paymentShipmentMigration = readFileSync(`${migrationDirectory}/${paymentShipmentMigrationName}`, 'utf8');
+    expect(paymentShipmentMigration).toMatch(/ADD COLUMN "idempotency_key" varchar\(160\)/i);
+    expect(paymentShipmentMigration).toMatch(/CREATE TABLE "payment_events"/i);
+    expect(paymentShipmentMigration).toMatch(/CREATE TABLE "shipments"/i);
+    expect(paymentShipmentMigration).toMatch(/CREATE TABLE "shipment_events"/i);
+    expect(paymentShipmentMigration).toMatch(/payments_order_idempotency_key_uq/i);
+    expect(paymentShipmentMigration).toMatch(/payments_mock_method_ck/i);
+    expect(paymentShipmentMigration).toMatch(/payment_events_provider_event_uq/i);
+    expect(paymentShipmentMigration).toMatch(/shipment_events_provider_event_uq/i);
+    expect(paymentShipmentMigration).toMatch(/shipments_tracking_number_uq/i);
+    expect(paymentShipmentMigration).not.toMatch(/^\s*(?:DROP|TRUNCATE|DELETE\s+FROM)\b/im);
     const createdTables = [...sql.matchAll(/^CREATE TABLE "([^"]+)"/gim)].map((match) => match[1]);
     expect(createdTables.sort()).toEqual(expectedTables);
     expect(sql).not.toMatch(/\bDROP\s+(?:TABLE|INDEX|SCHEMA)\b/i);

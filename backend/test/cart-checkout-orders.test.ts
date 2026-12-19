@@ -32,6 +32,20 @@ function mockCommerce(): CartCheckoutOrderServices {
       cancelOrder: vi.fn(),
       unavailableTransition: vi.fn(),
     },
+    payments: {
+      listCustomerPayments: vi.fn().mockResolvedValue({ data: [] }),
+      listAdminPayments: vi.fn().mockResolvedValue({ data: [] }),
+      listAdminEvents: vi.fn().mockResolvedValue({ data: [] }),
+      handleMockEvent: vi.fn(),
+    },
+    shipments: {
+      getCustomerByOrder: vi.fn().mockResolvedValue({ data: null }),
+      listCustomerTracking: vi.fn().mockResolvedValue({ data: [] }),
+      createForOrder: vi.fn(),
+      getAdminByOrder: vi.fn().mockResolvedValue({ data: null }),
+      listAdminEvents: vi.fn().mockResolvedValue({ data: [] }),
+      handleMockEvent: vi.fn(),
+    },
   } as unknown as CartCheckoutOrderServices;
 }
 
@@ -41,6 +55,9 @@ function mockIdentity(): IdentityService {
       if (token === 'reader' && permission === 'order:read') return { user: { id: 'usr_reader', email: 'reader@example.test', displayName: null }, permissions: ['order:read'] };
       if (token === 'admin' && ['order:read', 'order:read_contact', 'order:search_contact', 'order:confirm', 'order:cancel'].includes(permission)) {
         return { user: { id: 'usr_admin', email: 'admin@example.test', displayName: 'Admin' }, permissions: ['order:read', 'order:read_contact', 'order:search_contact', 'order:confirm', 'order:cancel'] };
+      }
+      if (token === 'mock-admin' && ['order:read', 'order:fulfill', 'payment:mock', 'shipment:mock'].includes(permission)) {
+        return { user: { id: 'usr_mock_admin', email: 'mock-admin@example.test', displayName: 'Mock Admin' }, permissions: ['order:read', 'order:fulfill', 'payment:mock', 'shipment:mock'] };
       }
       if (!token) throw new DomainError(401, 'UNAUTHORIZED', 'Unauthorized', 'Authentication is required.');
       throw new DomainError(403, 'FORBIDDEN', 'Forbidden', 'Permission is required.');
@@ -139,6 +156,46 @@ describe('cart, checkout, and order API security', () => {
       expect(response.statusCode).toBe(503);
       expect(response.json()).toMatchObject({ code: 'ADMIN_WRITES_DISABLED' });
       expect(services.orders.confirmCodOrder).not.toHaveBeenCalled();
+    } finally { await app.close(); }
+  });
+
+  it('protects Mock Payment and Shipment event routes with authentication, permission, and disabled-flag guards', async () => {
+    const services = mockCommerce();
+    const app = await makeApp(services);
+    try {
+      const body = {
+        eventId: 'payment-event-001', transactionReference: 'mockpay_test_reference', type: 'SUCCEEDED',
+        occurredAt: '2026-12-01T08:01:00.000Z', amountMinorUnits: '5251', currency: 'VND',
+      };
+      const unauthenticated = await app.inject({
+        method: 'POST', url: '/api/v1/admin/payments/pay_test/mock-events', payload: body,
+      });
+      const forbidden = await app.inject({
+        method: 'POST', url: '/api/v1/admin/payments/pay_test/mock-events', headers: { authorization: 'Bearer admin' }, payload: body,
+      });
+      const disabled = await app.inject({
+        method: 'POST', url: '/api/v1/admin/payments/pay_test/mock-events', headers: { authorization: 'Bearer mock-admin' }, payload: body,
+      });
+      expect(unauthenticated.statusCode).toBe(401);
+      expect(forbidden.statusCode).toBe(403);
+      expect(disabled.statusCode).toBe(503);
+      expect(disabled.json()).toMatchObject({ code: 'MOCK_PAYMENT_DISABLED' });
+      expect(services.payments?.handleMockEvent).not.toHaveBeenCalled();
+    } finally { await app.close(); }
+  });
+
+  it('keeps Mock Shipment event writes unavailable while the Dev flag is off', async () => {
+    const services = mockCommerce();
+    const app = await makeApp(services);
+    try {
+      const response = await app.inject({
+        method: 'POST', url: '/api/v1/admin/shipments/shp_test/mock-events',
+        headers: { authorization: 'Bearer mock-admin' },
+        payload: { eventId: 'shipment-event-001', status: 'WAITING_PICKUP', occurredAt: '2026-12-01T08:01:00.000Z' },
+      });
+      expect(response.statusCode).toBe(503);
+      expect(response.json()).toMatchObject({ code: 'MOCK_SHIPMENT_DISABLED' });
+      expect(services.shipments?.handleMockEvent).not.toHaveBeenCalled();
     } finally { await app.close(); }
   });
 });

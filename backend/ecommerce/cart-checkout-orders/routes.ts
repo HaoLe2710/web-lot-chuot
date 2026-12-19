@@ -6,6 +6,9 @@ import type { CartService } from '../cart/cart-service.js';
 import { createGuestCartToken, hashGuestCartToken } from '../cart/guest-cart-token.js';
 import type { CheckoutService, CheckoutAddress, CheckoutContact, CreateGuestOrderInput } from '../checkout/checkout-service.js';
 import type { OrderService, OrderAction } from '../orders/order-service.js';
+import type { PaymentService } from '../payments/payment-service.js';
+import type { ShipmentService } from '../shipments/shipment-service.js';
+import type { DeploymentEnvironment } from '../../src/config.js';
 import {
   AdminOrderDetailEnvelopeSchema,
   AdminOrderListEnvelopeSchema,
@@ -26,19 +29,31 @@ import {
   GuestOrderLookupSchema,
   OrderHistoryEnvelopeSchema,
   OrderIdParamsSchema,
+  MockEventResultEnvelopeSchema,
+  MockPaymentEventSchema,
+  MockShipmentEventSchema,
+  PaymentEventEnvelopeSchema,
+  PaymentsEnvelopeSchema,
   ProblemEnvelopeSchema,
+  ShipmentEnvelopeSchema,
+  ShipmentEventEnvelopeSchema,
 } from './contracts.js';
 
 export interface CartCheckoutOrderServices {
   cart: CartService;
   checkout: CheckoutService;
   orders: OrderService;
+  payments?: PaymentService;
+  shipments?: ShipmentService;
 }
 
 export interface CartCheckoutRouteOptions {
   allowedOrigins: string[];
   production: boolean;
   adminWritesEnabled: boolean;
+  deploymentEnvironment: DeploymentEnvironment;
+  mockPaymentEnabled: boolean;
+  mockShipmentEnabled: boolean;
 }
 
 const ErrorResponses = {
@@ -97,6 +112,14 @@ function principal(request: FastifyRequest, principals: WeakMap<FastifyRequest, 
   return value;
 }
 
+function requireMockProviderAllowed(enabled: boolean, deploymentEnvironment: DeploymentEnvironment, provider: 'payment' | 'shipment'): void {
+  if (!enabled || deploymentEnvironment !== 'dev') {
+    const name = provider === 'payment' ? 'Mock Payment' : 'Mock Shipment';
+    const code = provider === 'payment' ? 'MOCK_PAYMENT_DISABLED' : 'MOCK_SHIPMENT_DISABLED';
+    throw new DomainError(503, code, 'Service Unavailable', `${name} is disabled for this deployment.`);
+  }
+}
+
 function cleanDateRange(from: string | undefined, to: string | undefined): { from?: Date; to?: Date } {
   const createdFrom = from ? new Date(from) : undefined;
   const createdTo = to ? new Date(to) : undefined;
@@ -127,6 +150,10 @@ export function registerCartCheckoutOrderRoutes(
   const confirmOrders = adminPermission('order:confirm', true);
   const cancelOrders = adminPermission('order:cancel', true);
   const fulfillOrders = adminPermission('order:fulfill', true);
+  const mockPayments = adminPermission('payment:mock', true);
+  const mockShipments = adminPermission('shipment:mock', true);
+  const paymentService = services.payments;
+  const shipmentService = services.shipments;
 
   app.get('/api/v1/cart', {
     config: { rateLimit: { max: 60, timeWindow: '1 minute' } },
@@ -260,6 +287,142 @@ export function registerCartCheckoutOrderRoutes(
     const tokenHash = asGuestTokenHash(request, reply, options.production, false);
     return services.orders.getGuestOrderByNumber(request.body.orderNumber, tokenHash);
   });
+
+  if (paymentService) {
+    app.get<{ Params: Static<typeof OrderIdParamsSchema> }>('/api/v1/orders/:id/payments', {
+      schema: {
+        operationId: 'getGuestOrderPayments', tags: ['Customer Payments'], summary: 'Read payment status for an owned guest order',
+        description: 'Requires the guest order credential associated with this order. Responses are not cached.',
+        params: OrderIdParamsSchema, response: { 200: PaymentsEnvelopeSchema, ...ErrorResponses },
+      },
+    }, async (request, reply) => {
+      reply.header('cache-control', 'no-store');
+      const tokenHash = asGuestTokenHash(request, reply, options.production, false);
+      return paymentService.listCustomerPayments(request.params.id, tokenHash);
+    });
+
+    app.get<{ Params: Static<typeof OrderIdParamsSchema> }>('/api/v1/admin/orders/:id/payments', {
+      preHandler: readOrders,
+      schema: {
+        operationId: 'adminListOrderPayments', tags: ['Admin Payments'], summary: 'Read payment attempts for an order',
+        description: 'Requires the order:read permission.',
+        params: OrderIdParamsSchema, security: [{ bearerAuth: [] }], response: { 200: PaymentsEnvelopeSchema, ...ErrorResponses },
+      },
+    }, async (request) => paymentService.listAdminPayments(request.params.id));
+
+    app.get<{ Params: Static<typeof OrderIdParamsSchema> }>('/api/v1/admin/payments/:id/events', {
+      preHandler: readOrders,
+      schema: {
+        operationId: 'adminListPaymentEvents', tags: ['Admin Payments'], summary: 'Read payment event processing history',
+        description: 'Requires order:read and an enabled Dev Mock Payment provider.',
+        params: OrderIdParamsSchema, security: [{ bearerAuth: [] }], response: { 200: PaymentEventEnvelopeSchema, ...ErrorResponses },
+      },
+    }, async (request) => {
+      requireMockProviderAllowed(options.mockPaymentEnabled, options.deploymentEnvironment, 'payment');
+      return paymentService.listAdminEvents(request.params.id);
+    });
+
+    app.post<{ Params: Static<typeof OrderIdParamsSchema>; Body: Static<typeof MockPaymentEventSchema> }>('/api/v1/admin/payments/:id/mock-events', {
+      preHandler: mockPayments,
+      schema: {
+        operationId: 'adminCreateMockPaymentEvent', tags: ['Admin Payments'], summary: 'Submit a validated Mock Payment event',
+        description: 'Requires payment:mock and an enabled Dev Mock Payment provider. The eventId is the idempotency key. Applied and policy-rejected events are retained in history. Payment events never confirm the order or change inventory.',
+        params: OrderIdParamsSchema, body: MockPaymentEventSchema, security: [{ bearerAuth: [] }],
+        response: { 200: MockEventResultEnvelopeSchema, ...ErrorResponses },
+      },
+    }, async (request) => {
+      requireMockProviderAllowed(options.mockPaymentEnabled, options.deploymentEnvironment, 'payment');
+      const result = await paymentService.handleMockEvent(request.params.id, request.body, principal(request, principals).user.id, request.id);
+      if (result.processingResult !== 'APPLIED') {
+        throw new DomainError(409, result.resultCode ?? 'PAYMENT_EVENT_REJECTED', 'Conflict', 'The mock payment event was recorded but rejected by payment policy.');
+      }
+      return { data: { id: result.id, processingResult: result.processingResult, status: result.newStatus ?? result.previousStatus, resultCode: result.resultCode } };
+    });
+  }
+
+  if (shipmentService) {
+    app.get<{ Params: Static<typeof OrderIdParamsSchema> }>('/api/v1/orders/:id/shipment', {
+      schema: {
+        operationId: 'getGuestOrderShipment', tags: ['Customer Shipments'], summary: 'Read shipment status for an owned guest order',
+        description: 'Requires the guest order credential associated with this order and an enabled Dev Mock Shipment provider.',
+        params: OrderIdParamsSchema, response: { 200: ShipmentEnvelopeSchema, ...ErrorResponses },
+      },
+    }, async (request, reply) => {
+      requireMockProviderAllowed(options.mockShipmentEnabled, options.deploymentEnvironment, 'shipment');
+      reply.header('cache-control', 'no-store');
+      const tokenHash = asGuestTokenHash(request, reply, options.production, false);
+      return shipmentService.getCustomerByOrder(request.params.id, tokenHash);
+    });
+
+    app.get<{ Params: Static<typeof OrderIdParamsSchema> }>('/api/v1/orders/:id/tracking', {
+      schema: {
+        operationId: 'getGuestOrderTracking', tags: ['Customer Shipments'], summary: 'Read recorded tracking events for an owned guest order',
+        description: 'Returns persisted applied tracking events and requires the guest order credential associated with this order.',
+        params: OrderIdParamsSchema, response: { 200: ShipmentEventEnvelopeSchema, ...ErrorResponses },
+      },
+    }, async (request, reply) => {
+      requireMockProviderAllowed(options.mockShipmentEnabled, options.deploymentEnvironment, 'shipment');
+      reply.header('cache-control', 'no-store');
+      const tokenHash = asGuestTokenHash(request, reply, options.production, false);
+      return shipmentService.listCustomerTracking(request.params.id, tokenHash);
+    });
+
+    app.post<{ Params: Static<typeof OrderIdParamsSchema>; Headers: Static<typeof CommandHeadersSchema>; Body: Static<typeof EmptyCommandSchema> }>('/api/v1/admin/orders/:id/shipments', {
+      preHandler: fulfillOrders,
+      schema: {
+        operationId: 'adminCreateMockShipment', tags: ['Admin Shipments'], summary: 'Create a Mock Shipment after approved production is complete',
+        description: 'Requires order:fulfill, an Idempotency-Key, an enabled Dev Mock Shipment provider, approved completed production jobs, and consumed reservations for every order item.',
+        params: OrderIdParamsSchema, headers: CommandHeadersSchema, body: EmptyCommandSchema,
+        security: [{ bearerAuth: [] }], response: { 201: ShipmentEnvelopeSchema, ...ErrorResponses },
+      },
+    }, async (request, reply) => {
+      requireMockProviderAllowed(options.mockShipmentEnabled, options.deploymentEnvironment, 'shipment');
+      const actor = principal(request, principals);
+      const data = await shipmentService.createForOrder(request.params.id, actor.user.id, request.headers['idempotency-key'], request.id);
+      return reply.code(201).send({ data });
+    });
+
+    app.get<{ Params: Static<typeof OrderIdParamsSchema> }>('/api/v1/admin/orders/:id/shipments', {
+      preHandler: readOrders,
+      schema: {
+        operationId: 'adminGetOrderShipment', tags: ['Admin Shipments'], summary: 'Read shipment details for an order',
+        description: 'Requires order:read and an enabled Dev Mock Shipment provider.',
+        params: OrderIdParamsSchema, security: [{ bearerAuth: [] }], response: { 200: ShipmentEnvelopeSchema, ...ErrorResponses },
+      },
+    }, async (request) => {
+      requireMockProviderAllowed(options.mockShipmentEnabled, options.deploymentEnvironment, 'shipment');
+      return shipmentService.getAdminByOrder(request.params.id);
+    });
+
+    app.get<{ Params: Static<typeof OrderIdParamsSchema> }>('/api/v1/admin/shipments/:id/events', {
+      preHandler: readOrders,
+      schema: {
+        operationId: 'adminListShipmentEvents', tags: ['Admin Shipments'], summary: 'Read shipment tracking event history',
+        description: 'Requires order:read and an enabled Dev Mock Shipment provider.',
+        params: OrderIdParamsSchema, security: [{ bearerAuth: [] }], response: { 200: ShipmentEventEnvelopeSchema, ...ErrorResponses },
+      },
+    }, async (request) => {
+      requireMockProviderAllowed(options.mockShipmentEnabled, options.deploymentEnvironment, 'shipment');
+      return shipmentService.listAdminEvents(request.params.id);
+    });
+
+    app.post<{ Params: Static<typeof OrderIdParamsSchema>; Body: Static<typeof MockShipmentEventSchema> }>('/api/v1/admin/shipments/:id/mock-events', {
+      preHandler: mockShipments,
+      schema: {
+        operationId: 'adminCreateMockShipmentEvent', tags: ['Admin Shipments'], summary: 'Submit a validated Mock Shipment event',
+        description: 'Requires shipment:mock and an enabled Dev Mock Shipment provider. The eventId is the idempotency key. Events must follow the shipment state machine and production gate.',
+        params: OrderIdParamsSchema, body: MockShipmentEventSchema, security: [{ bearerAuth: [] }],
+        response: { 200: MockEventResultEnvelopeSchema, ...ErrorResponses },
+      },
+    }, async (request) => {
+      requireMockProviderAllowed(options.mockShipmentEnabled, options.deploymentEnvironment, 'shipment');
+      const result = await shipmentService.handleMockEvent(request.params.id, request.body, principal(request, principals).user.id, request.id);
+      if (result.processingResult !== 'APPLIED') {
+        throw new DomainError(409, result.resultCode ?? 'SHIPMENT_EVENT_REJECTED', 'Conflict', 'The mock shipment event was recorded but rejected by shipment policy.');
+      }
+      return { data: { id: result.id, processingResult: result.processingResult, status: result.newStatus ?? result.previousStatus, resultCode: result.resultCode } };
+    });
+  }
 
   app.get<{ Querystring: Static<typeof AdminOrderQuerySchema> }>('/api/v1/admin/orders', {
     preHandler: readOrders,

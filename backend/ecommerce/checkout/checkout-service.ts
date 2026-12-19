@@ -1,15 +1,17 @@
 import { createHash, randomBytes } from 'node:crypto';
-import type { CommerceStore, CreateOrderInput, CartSaleLine, OrderRow } from '../../core/repositories/commerce-store.js';
+import type { CommerceStore, CreateOrderInput, CartSaleLine, OrderRow, PaymentSummaryRow } from '../../core/repositories/commerce-store.js';
 import type { JsonObject } from '../../core/database/schema/shared.js';
 import { DomainError } from '../../core/shared/domain-error.js';
-import { addMoneyMinorUnits, formatMoneyMinorUnits, multiplyMoneyMinorUnits, parseMoneyMinorUnits } from '../../core/shared/money.js';
+import { addMoneyMinorUnits, formatMoneyMinorUnits, multiplyMoneyMinorUnits, parseMoneyMinorUnits, parseVndDong } from '../../core/shared/money.js';
 import type { InventoryService } from '../inventory/inventory-service.js';
 import type { CartService, CartView } from '../cart/cart-service.js';
+import type { PaymentProvider } from '../payments/payment-provider.js';
 
 const IDEMPOTENCY_EXPIRY = new Date('9999-12-31T23:59:59.999Z');
 
 export interface CheckoutPolicy {
   codEnabled: boolean;
+  mockPaymentEnabled?: boolean;
   flatShippingFeeVnd: string | null;
   taxAmountVnd: string | null;
   cancellationEnabled: boolean;
@@ -33,7 +35,7 @@ export interface CheckoutAddress {
 export interface CreateGuestOrderInput {
   cartId: string;
   quoteVersion: string;
-  paymentMethod: 'COD';
+  paymentMethod: 'COD' | 'MOCK_PAYMENT';
   contact: CheckoutContact;
   shippingAddress: CheckoutAddress;
 }
@@ -48,7 +50,7 @@ export interface CheckoutQuote {
   shippingFee: string | null;
   taxAmount: string | null;
   totalAmount: string | null;
-  paymentMethods: Array<'COD'>;
+  paymentMethods: Array<'COD' | 'MOCK_PAYMENT'>;
   blockers: Array<{ code: string; message: string }>;
   items: Array<{
     itemId: string;
@@ -67,7 +69,15 @@ export interface CheckoutResult {
   status: string;
   currency: string;
   totalAmount: string;
-  payment: { method: string; status: string } | null;
+  payment: {
+    id: string;
+    method: string;
+    status: string;
+    provider: string | null;
+    transactionReference: string | null;
+    amount: string;
+    currency: string;
+  } | null;
 }
 
 function stableJson(value: unknown): string {
@@ -113,7 +123,9 @@ function lineSaleBlocker(view: CartView): Array<{ code: string; message: string 
 export function buildQuote(cart: CartView, policy: CheckoutPolicy): CheckoutQuote {
   const blockers = lineSaleBlocker(cart);
   if (cart.items.length === 0) blockers.push(blocker('CART_EMPTY', 'Giỏ hàng chưa có sản phẩm.'));
-  if (!policy.codEnabled) blockers.push(blocker('PAYMENT_METHODS_UNAVAILABLE', 'Chưa có phương thức thanh toán được bật.'));
+  const paymentMethods: Array<'COD' | 'MOCK_PAYMENT'> = [];
+  if (policy.codEnabled) paymentMethods.push('COD');
+  if (policy.mockPaymentEnabled === true) paymentMethods.push('MOCK_PAYMENT');
   if (policy.flatShippingFeeVnd === null) blockers.push(blocker('SHIPPING_POLICY_UNCONFIGURED', 'Chưa cấu hình phí vận chuyển.'));
   if (policy.taxAmountVnd === null) blockers.push(blocker('TAX_POLICY_UNCONFIGURED', 'Chưa cấu hình cách tính thuế.'));
 
@@ -136,7 +148,14 @@ export function buildQuote(cart: CartView, policy: CheckoutPolicy): CheckoutQuot
       blockers.push(blocker('PRICE_UNAVAILABLE', 'Không thể tính giá chính xác cho giỏ hàng hiện tại.'));
     }
   }
-  const paymentMethods: Array<'COD'> = policy.codEnabled ? ['COD'] : [];
+  if (policy.mockPaymentEnabled === true && paymentMethods.includes('MOCK_PAYMENT') && totalAmount !== null) {
+    try {
+      parseVndDong(totalAmount);
+    } catch {
+      paymentMethods.splice(paymentMethods.indexOf('MOCK_PAYMENT'), 1);
+    }
+  }
+  if (paymentMethods.length === 0) blockers.push(blocker('PAYMENT_METHODS_UNAVAILABLE', 'Chưa có phương thức thanh toán được bật cho tổng tiền hiện tại.'));
   const quotePayload = {
     cartId: cart.id,
     updatedAt: cart.updatedAt,
@@ -172,14 +191,26 @@ export function buildQuote(cart: CartView, policy: CheckoutPolicy): CheckoutQuot
   };
 }
 
-function orderResult(order: OrderRow, payment: { method: string; status: string } | null): CheckoutResult {
+function paymentSummary(payment: PaymentSummaryRow | null) {
+  return payment ? {
+    id: payment.id,
+    method: payment.method,
+    status: payment.status,
+    provider: payment.provider,
+    transactionReference: payment.providerReference,
+    amount: payment.amount,
+    currency: payment.currency.trim(),
+  } : null;
+}
+
+function orderResult(order: OrderRow, payment: PaymentSummaryRow | null): CheckoutResult {
   return {
     id: order.id,
     orderNumber: order.orderNumber,
     status: order.status,
     currency: order.currency.trim(),
     totalAmount: order.totalAmount,
-    payment,
+    payment: paymentSummary(payment),
   };
 }
 
@@ -221,6 +252,7 @@ export class CheckoutService {
     private readonly cartService: CartService,
     private readonly inventory: InventoryService,
     private readonly policy: CheckoutPolicy,
+    private readonly paymentProvider?: PaymentProvider,
   ) {}
 
   async quoteGuestCart(tokenHash: string, cartId: string): Promise<CheckoutQuote> {
@@ -235,12 +267,16 @@ export class CheckoutService {
     if (!/^[A-Za-z0-9._:-]{8,160}$/.test(idempotencyKey)) {
       throw domain(400, 'IDEMPOTENCY_KEY_INVALID', 'Bad Request', 'Idempotency-Key must be 8 to 160 safe characters.');
     }
-    if (!this.policy.codEnabled || this.policy.flatShippingFeeVnd === null || this.policy.taxAmountVnd === null) {
+    if ((!this.policy.codEnabled && this.policy.mockPaymentEnabled !== true) || this.policy.flatShippingFeeVnd === null || this.policy.taxAmountVnd === null) {
       throw domain(503, 'CHECKOUT_UNAVAILABLE', 'Service Unavailable', 'Checkout is not configured for an approved payment, shipping, and tax policy.');
     }
-    if (input.paymentMethod !== 'COD') {
+    if (input.paymentMethod === 'COD' && !this.policy.codEnabled) {
       throw domain(409, 'PAYMENT_METHOD_UNSUPPORTED', 'Conflict', 'This payment method is not currently supported.');
     }
+    if (input.paymentMethod === 'MOCK_PAYMENT' && this.policy.mockPaymentEnabled !== true) {
+      throw domain(409, 'PAYMENT_METHOD_UNSUPPORTED', 'Conflict', 'This payment method is not currently supported.');
+    }
+    const paymentProvider = this.paymentProvider;
 
     const scope = `checkout:${input.cartId}:${tokenHash}`;
     const requestHash = sha256(stableJson(input));
@@ -284,6 +320,9 @@ export class CheckoutService {
         }
         if (!quote.canCheckout || quote.totalAmount === null || quote.subtotalAmount === null || quote.shippingFee === null || quote.taxAmount === null) {
           throw domain(409, 'CART_REQUIRES_CHANGES', 'Conflict', 'Resolve the cart issues shown before placing the order.');
+        }
+        if (!quote.paymentMethods.includes(input.paymentMethod)) {
+          throw domain(409, 'PAYMENT_METHOD_UNSUPPORTED', 'Conflict', 'This payment method is not available for the current quote.');
         }
 
         const subtotalMinor = parseMoneyMinorUnits(quote.subtotalAmount);
@@ -344,15 +383,42 @@ export class CheckoutService {
             details: { reservationId: reservation.id, orderItemId: orderItem.id, quantity: reservation.quantity, status: reservation.status },
           });
         }
-        const payment = await commerce.createPayment({
+        const paymentInput = {
           orderId: order.id,
-          method: 'COD',
-          provider: null,
+          method: input.paymentMethod,
+          provider: null as string | null,
           status: 'PENDING',
           amount: order.totalAmount,
           currency: order.currency,
           expiresAt: null,
-        });
+        };
+        let payment: PaymentSummaryRow;
+        if (input.paymentMethod === 'MOCK_PAYMENT') {
+          if (!paymentProvider) {
+            throw domain(503, 'MOCK_PAYMENT_UNAVAILABLE', 'Service Unavailable', 'Mock payment has not been composed for this environment.');
+          }
+          let amountMinorUnits: string;
+          try {
+            amountMinorUnits = parseVndDong(order.totalAmount).toString();
+          } catch {
+            throw domain(409, 'PAYMENT_AMOUNT_UNSUPPORTED', 'Conflict', 'Mock Payment accepts whole VND đồng amounts only.');
+          }
+          const transaction = await paymentProvider.createTransaction({
+            orderId: order.id,
+            amountMinorUnits,
+            currency: 'VND',
+            idempotencyKey,
+          });
+          payment = await commerce.createPayment({
+            ...paymentInput,
+            provider: transaction.provider,
+            providerReference: transaction.providerReference,
+            idempotencyKey,
+            amountMinorUnits,
+          });
+        } else {
+          payment = await commerce.createPayment(paymentInput);
+        }
         await commerce.setCartStatus(cart.id, 'CHECKED_OUT');
         await commerce.createAuditLog({
           actorUserId: null,
@@ -362,7 +428,7 @@ export class CheckoutService {
           requestId: null,
           details: { status: order.status, paymentStatus: payment.status, itemCount: items.length, totalAmount: order.totalAmount, currency: order.currency },
         });
-        const result = orderResult(order, { method: payment.method, status: payment.status });
+        const result = orderResult(order, payment);
         await commerce.completeIdempotencyRecord(scope, idempotencyKey, 201, { orderId: order.id });
         return result;
       });
@@ -374,9 +440,13 @@ export class CheckoutService {
     }
   }
 
-  async options(): Promise<{ checkoutAvailable: boolean; paymentMethods: Array<{ code: 'COD'; label: string }> }> {
-    const enabled = this.policy.codEnabled && this.policy.flatShippingFeeVnd !== null && this.policy.taxAmountVnd !== null;
-    return { checkoutAvailable: enabled, paymentMethods: enabled ? [{ code: 'COD', label: 'Thanh toán khi nhận hàng' }] : [] };
+  async options(): Promise<{ checkoutAvailable: boolean; paymentMethods: Array<{ code: 'COD' | 'MOCK_PAYMENT'; label: string }> }> {
+    const enabled = (this.policy.codEnabled || this.policy.mockPaymentEnabled === true) &&
+      this.policy.flatShippingFeeVnd !== null && this.policy.taxAmountVnd !== null;
+    const paymentMethods: Array<{ code: 'COD' | 'MOCK_PAYMENT'; label: string }> = [];
+    if (enabled && this.policy.codEnabled) paymentMethods.push({ code: 'COD', label: 'Thanh toán khi nhận hàng' });
+    if (enabled && this.policy.mockPaymentEnabled === true) paymentMethods.push({ code: 'MOCK_PAYMENT', label: 'Mock Payment (Dev)' });
+    return { checkoutAvailable: paymentMethods.length > 0, paymentMethods };
   }
 
   private async replay(
@@ -398,7 +468,7 @@ export class CheckoutService {
     if (!order || order.guestAccessTokenHash !== tokenHash) {
       throw domain(404, 'ORDER_NOT_FOUND', 'Not Found', 'The order was not found.');
     }
-    const payment = (await commerce.listPayments([order.id]))[0];
-    return orderResult(order, payment ? { method: payment.method, status: payment.status } : null);
+    const payment = (await commerce.listPayments([order.id]))[0] ?? null;
+    return orderResult(order, payment);
   }
 }

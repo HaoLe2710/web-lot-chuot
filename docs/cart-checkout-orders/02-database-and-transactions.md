@@ -10,6 +10,7 @@ Migration `0003_slippery_madame_hydra.sql` adds nullable `orders.guest_access_to
 
 - Cart create/add/update/remove/clear use a transaction and lock the active Cart row; item rows are locked in stable order. The active-cart unique index resolves concurrent initialization. No inventory transaction is opened for a cart edit.
 - Checkout uses one PostgreSQL transaction for idempotency record, Cart and item locks, sorted Product/Variant/Inventory locks, server-side quote validation, Order and snapshot inserts, Inventory reservations, COD `PENDING` payment, Cart `CHECKED_OUT`, audit records and completion of the idempotency record.
+- When Mock Payment is enabled in Dev, checkout creates a `MOCK_PAYMENT` `PENDING` attempt from the Order snapshot in that same transaction. Event outcomes are added by migration `0004`; payment events do not release or consume reservations.
 - Inventory reservation calls use the existing Inventory service through a transaction-aware store. There is no nested transaction. The Inventory service remains the authority for balances, reservation transitions and stock movements.
 - Admin confirm/cancel use one transaction for order lock, idempotency, payment/reservation checks, reservation release where applicable, order transition and audit history.
 

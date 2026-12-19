@@ -135,7 +135,7 @@ export async function buildApp({
       info: {
         title: 'POD Commerce API',
         version: '0.1.0',
-        description: 'POD Commerce catalog and administrator API.',
+        description: 'POD Commerce catalog, checkout, payment, shipment and administrator API.',
       },
       servers: [{ url: 'http://localhost:4000' }],
       tags: [
@@ -146,7 +146,11 @@ export async function buildApp({
         { name: 'Admin Inventory', description: 'Permission-protected material inventory and stock history.' },
         { name: 'Cart', description: 'Guest cart ownership, pricing and availability.' },
         { name: 'Checkout', description: 'Server-priced checkout quotes and order placement.' },
+        { name: 'Customer Payments', description: 'Guest-owned payment status reads.' },
+        { name: 'Admin Payments', description: 'Permission-protected payment attempts and mock event processing.' },
         { name: 'Customer Orders', description: 'Guest order access protected by the guest session credential.' },
+        { name: 'Customer Shipments', description: 'Guest-owned shipment status and recorded tracking history.' },
+        { name: 'Admin Shipments', description: 'Permission-protected shipment creation and mock tracking events.' },
         { name: 'Admin Orders', description: 'Permission-protected order management and workflow commands.' },
         { name: 'Admin Auth', description: 'Admin login and token rotation.' },
       ],
@@ -253,6 +257,9 @@ export async function buildApp({
       allowedOrigins: config.allowedOrigins,
       production: config.nodeEnv === 'production',
       adminWritesEnabled,
+      deploymentEnvironment: config.deploymentEnvironment,
+      mockPaymentEnabled: config.commercePolicy.mockPaymentEnabled,
+      mockShipmentEnabled: config.commercePolicy.mockShipmentEnabled,
     });
   }
 

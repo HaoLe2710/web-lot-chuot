@@ -211,7 +211,15 @@ suite('Cart, checkout, and orders PostgreSQL integration', () => {
     const replay = await checkoutService.createGuestOrder(fixture.tokenHash, input, key);
     expect(created.orderNumber).toBe(replay.orderNumber);
     expect(created.totalAmount).toBe('2510.00');
-    expect(created.payment).toEqual({ method: 'COD', status: 'PENDING' });
+    expect(created.payment).toMatchObject({
+      id: expect.stringMatching(/^pay_/),
+      method: 'COD',
+      status: 'PENDING',
+      provider: null,
+      transactionReference: null,
+      amount: '2510.00',
+      currency: 'VND',
+    });
     await expect(checkoutService.createGuestOrder(fixture.tokenHash, { ...input, contact: { ...input.contact, phone: '0900000001' } }, key)).rejects.toMatchObject({ code: 'IDEMPOTENCY_KEY_REUSED' });
 
     const beforeCancel = await pool.query<{ on_hand_qty: number; reserved_qty: number; cart_status: string; held: string; snapshot: Record<string, unknown> }>(

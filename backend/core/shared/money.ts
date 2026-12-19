@@ -10,6 +10,13 @@ export function parseMoneyMinorUnits(value: string): bigint {
   return minor;
 }
 
+/** Converts the exact VND database amount to whole đồng, the currency's smallest unit. */
+export function parseVndDong(value: string): bigint {
+  const match = /^(0|[1-9]\d{0,15})(?:\.00)?$/.exec(value);
+  if (!match?.[1]) throw new RangeError('VND amounts must be whole đồng within numeric(18,2).');
+  return BigInt(match[1]);
+}
+
 export function formatMoneyMinorUnits(value: bigint): string {
   if (value < 0n || value > MAX_MINOR_UNITS) throw new RangeError('Money value is outside numeric(18,2).');
   const whole = value / 100n;

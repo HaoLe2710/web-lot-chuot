@@ -6,6 +6,16 @@ function testConfig() {
   return loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' });
 }
 
+function expectConfigurationError(env: NodeJS.ProcessEnv, code: string): void {
+  let error: unknown;
+  try {
+    loadConfig(env);
+  } catch (caught) {
+    error = caught;
+  }
+  expect(error).toMatchObject({ code });
+}
+
 async function createTestApp(database?: DatabaseHealthPort) {
   return buildApp({ config: testConfig(), ...(database ? { database } : {}) });
 }
@@ -21,6 +31,44 @@ describe('foundation API', () => {
     expect(config.host).toBe('0.0.0.0');
     expect(config.port).toBe(8080);
     expect(config.cloudinary).toBeUndefined();
+  });
+
+  it('keeps Mock Providers disabled by default and requires an explicit Dev deployment guard', () => {
+    const defaults = loadConfig({ NODE_ENV: 'production' });
+    expect(defaults.deploymentEnvironment).toBe('production');
+    expect(defaults.commercePolicy.mockPaymentEnabled).toBe(false);
+    expect(defaults.commercePolicy.mockShipmentEnabled).toBe(false);
+
+    const dev = loadConfig({
+      NODE_ENV: 'production',
+      DEPLOYMENT_ENVIRONMENT: 'dev',
+      MOCK_PAYMENT_ENABLED: 'true',
+      MOCK_SHIPMENT_ENABLED: 'true',
+      CHECKOUT_FLAT_SHIPPING_FEE_VND: '0',
+      CHECKOUT_TAX_AMOUNT_VND: '0',
+    });
+    expect(dev.deploymentEnvironment).toBe('dev');
+    expect(dev.commercePolicy.mockPaymentEnabled).toBe(true);
+    expect(dev.commercePolicy.mockShipmentEnabled).toBe(true);
+    expectConfigurationError({
+      NODE_ENV: 'production',
+      DEPLOYMENT_ENVIRONMENT: 'production',
+      MOCK_PAYMENT_ENABLED: 'true',
+      CHECKOUT_FLAT_SHIPPING_FEE_VND: '0',
+      CHECKOUT_TAX_AMOUNT_VND: '0',
+    }, 'MOCK_PROVIDER_OUTSIDE_DEV');
+    expectConfigurationError({
+      NODE_ENV: 'development',
+      MOCK_SHIPMENT_ENABLED: 'true',
+    }, 'MOCK_PROVIDER_OUTSIDE_DEV');
+  });
+
+  it('requires explicit shipping and tax configuration before enabling Mock Payment', () => {
+    expectConfigurationError({
+      NODE_ENV: 'production',
+      DEPLOYMENT_ENVIRONMENT: 'dev',
+      MOCK_PAYMENT_ENABLED: 'true',
+    }, 'CHECKOUT_CONFIGURATION_INCOMPLETE');
   });
 
   it('loads both Base64 CA configuration and the local path fallback', () => {

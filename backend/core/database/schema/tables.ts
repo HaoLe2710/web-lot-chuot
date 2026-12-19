@@ -597,6 +597,9 @@ export const payments = pgTable(
     amount: money('amount').notNull(),
     currency: char('currency', { length: 3 }).notNull(),
     providerReference: varchar('provider_reference', { length: 200 }),
+    idempotencyKey: varchar('idempotency_key', { length: 160 }),
+    amountMinorUnits: numeric('amount_minor_units', { precision: 18, scale: 0, mode: 'string' }),
+    failureReason: varchar('failure_reason', { length: 80 }),
     confirmedBy: varchar('confirmed_by', { length: 32 }).references(() => users.id, {
       onDelete: 'restrict',
     }),
@@ -611,14 +614,133 @@ export const payments = pgTable(
     uniqueIndex('payments_provider_reference_uq')
       .on(table.provider, table.providerReference)
       .where(sql`${table.provider} IS NOT NULL AND ${table.providerReference} IS NOT NULL`),
+    uniqueIndex('payments_order_idempotency_key_uq')
+      .on(table.orderId, table.idempotencyKey)
+      .where(sql`${table.idempotencyKey} IS NOT NULL`),
     uniqueIndex('payments_one_success_per_order_uq')
       .on(table.orderId)
       .where(sql`${table.status} = 'SUCCEEDED'`),
     check('payments_amount_ck', sql`${table.amount} > 0`),
-    check('payments_method_ck', sql`${table.method} IN ('COD', 'BANK_TRANSFER', 'ONLINE')`),
+    check('payments_method_ck', sql`${table.method} IN ('COD', 'BANK_TRANSFER', 'ONLINE', 'MOCK_PAYMENT')`),
+    check(
+      'payments_mock_method_ck',
+      sql`${table.method} <> 'MOCK_PAYMENT' OR (${table.provider} = 'mock-payment' AND ${table.providerReference} IS NOT NULL AND ${table.amountMinorUnits} IS NOT NULL)`,
+    ),
+    check(
+      'payments_amount_minor_units_ck',
+      sql`${table.amountMinorUnits} IS NULL OR (${table.amountMinorUnits} > 0 AND ${table.currency} = 'VND' AND ${table.amountMinorUnits} = ${table.amount})`,
+    ),
     check(
       'payments_status_ck',
       sql`${table.status} IN ('PENDING', 'SUCCEEDED', 'FAILED', 'EXPIRED', 'CANCELLED')`,
+    ),
+  ],
+);
+
+export const paymentEvents = pgTable(
+  'payment_events',
+  {
+    id: entityId(),
+    paymentId: varchar('payment_id', { length: 32 })
+      .notNull()
+      .references(() => payments.id, { onDelete: 'restrict' }),
+    provider: varchar('provider', { length: 40 }).notNull(),
+    providerEventId: varchar('provider_event_id', { length: 200 }).notNull(),
+    eventType: varchar('event_type', { length: 40 }).notNull(),
+    eventAt: timestamp('event_at', { withTimezone: true, mode: 'date' }).notNull(),
+    previousStatus: varchar('previous_status', { length: 20 }).notNull(),
+    newStatus: varchar('new_status', { length: 20 }),
+    processingResult: varchar('processing_result', { length: 20 }).notNull(),
+    resultCode: varchar('result_code', { length: 80 }),
+    actorUserId: varchar('actor_user_id', { length: 32 }).references(() => users.id, {
+      onDelete: 'restrict',
+    }),
+    source: varchar('source', { length: 24 }).notNull(),
+    amountMinorUnits: numeric('amount_minor_units', { precision: 18, scale: 0, mode: 'string' }).notNull(),
+    currency: char('currency', { length: 3 }).notNull(),
+    transactionReference: varchar('transaction_reference', { length: 200 }).notNull(),
+    failureReason: varchar('failure_reason', { length: 80 }),
+    payloadHash: char('payload_hash', { length: 64 }).notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex('payment_events_provider_event_uq').on(table.provider, table.providerEventId),
+    index('payment_events_payment_created_idx').on(table.paymentId, table.createdAt, table.id),
+    check('payment_events_provider_ck', sql`${table.provider} = 'mock-payment'`),
+    check('payment_events_source_ck', sql`${table.source} = 'ADMIN_MOCK'`),
+    check('payment_events_result_ck', sql`${table.processingResult} IN ('APPLIED', 'REJECTED')`),
+    check('payment_events_amount_ck', sql`${table.amountMinorUnits} > 0`),
+    check('payment_events_type_ck', sql`${table.eventType} IN ('SUCCEEDED', 'FAILED', 'EXPIRED')`),
+    check('payment_events_previous_status_ck', sql`${table.previousStatus} IN ('PENDING', 'SUCCEEDED', 'FAILED', 'EXPIRED', 'CANCELLED')`),
+    check('payment_events_new_status_ck', sql`${table.newStatus} IS NULL OR ${table.newStatus} IN ('SUCCEEDED', 'FAILED', 'EXPIRED', 'CANCELLED')`),
+    check('payment_events_currency_ck', sql`${table.currency} ~ '^[A-Z]{3}$'`),
+  ],
+);
+
+export const shipments = pgTable(
+  'shipments',
+  {
+    id: entityId(),
+    orderId: varchar('order_id', { length: 32 })
+      .notNull()
+      .references(() => orders.id, { onDelete: 'restrict' }),
+    provider: varchar('provider', { length: 40 }).notNull(),
+    trackingNumber: varchar('tracking_number', { length: 80 }).notNull(),
+    status: varchar('status', { length: 24 }).notNull(),
+    failureReason: varchar('failure_reason', { length: 80 }),
+    pickedUpAt: timestamp('picked_up_at', { withTimezone: true, mode: 'date' }),
+    deliveredAt: timestamp('delivered_at', { withTimezone: true, mode: 'date' }),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (table) => [
+    uniqueIndex('shipments_order_uq').on(table.orderId),
+    uniqueIndex('shipments_tracking_number_uq').on(table.trackingNumber),
+    index('shipments_status_created_idx').on(table.status, table.createdAt),
+    check('shipments_provider_ck', sql`${table.provider} = 'mock-shipment'`),
+    check(
+      'shipments_status_ck',
+      sql`${table.status} IN ('CREATED', 'WAITING_PICKUP', 'PICKED_UP', 'IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERED', 'DELIVERY_FAILED')`,
+    ),
+  ],
+);
+
+export const shipmentEvents = pgTable(
+  'shipment_events',
+  {
+    id: entityId(),
+    shipmentId: varchar('shipment_id', { length: 32 })
+      .notNull()
+      .references(() => shipments.id, { onDelete: 'restrict' }),
+    provider: varchar('provider', { length: 40 }).notNull(),
+    providerEventId: varchar('provider_event_id', { length: 200 }).notNull(),
+    status: varchar('status', { length: 24 }).notNull(),
+    occurredAt: timestamp('occurred_at', { withTimezone: true, mode: 'date' }).notNull(),
+    description: varchar('description', { length: 160 }).notNull(),
+    location: varchar('location', { length: 120 }),
+    previousStatus: varchar('previous_status', { length: 24 }).notNull(),
+    newStatus: varchar('new_status', { length: 24 }),
+    processingResult: varchar('processing_result', { length: 20 }).notNull(),
+    resultCode: varchar('result_code', { length: 80 }),
+    actorUserId: varchar('actor_user_id', { length: 32 }).references(() => users.id, {
+      onDelete: 'restrict',
+    }),
+    source: varchar('source', { length: 24 }).notNull(),
+    payloadHash: char('payload_hash', { length: 64 }).notNull(),
+    createdAt: createdAt(),
+  },
+  (table) => [
+    uniqueIndex('shipment_events_provider_event_uq').on(table.provider, table.providerEventId),
+    index('shipment_events_shipment_occurred_idx').on(table.shipmentId, table.occurredAt, table.id),
+    check('shipment_events_provider_ck', sql`${table.provider} = 'mock-shipment'`),
+    check('shipment_events_source_ck', sql`${table.source} = 'ADMIN_MOCK'`),
+    check('shipment_events_result_ck', sql`${table.processingResult} IN ('APPLIED', 'REJECTED')`),
+    check('shipment_events_previous_status_ck', sql`${table.previousStatus} IN ('CREATED', 'WAITING_PICKUP', 'PICKED_UP', 'IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERED', 'DELIVERY_FAILED')`),
+    check('shipment_events_new_status_ck', sql`${table.newStatus} IS NULL OR ${table.newStatus} IN ('CREATED', 'WAITING_PICKUP', 'PICKED_UP', 'IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERED', 'DELIVERY_FAILED')`),
+    check('shipment_events_location_ck', sql`${table.location} IS NULL OR ${table.location} LIKE 'MOCK: %'`),
+    check(
+      'shipment_events_status_ck',
+      sql`${table.status} IN ('CREATED', 'WAITING_PICKUP', 'PICKED_UP', 'IN_TRANSIT', 'OUT_FOR_DELIVERY', 'DELIVERED', 'DELIVERY_FAILED')`,
     ),
   ],
 );

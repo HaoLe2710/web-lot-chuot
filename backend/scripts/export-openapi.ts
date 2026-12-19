@@ -27,7 +27,7 @@ const catalog = {
 } as unknown as CatalogRouteServices;
 const productMedia = {} as unknown as ProductMediaService;
 const inventory = {} as unknown as InventoryService;
-const commerce = { cart: {}, checkout: {}, orders: {} } as unknown as CartCheckoutOrderServices;
+const commerce = { cart: {}, checkout: {}, orders: {}, payments: {}, shipments: {} } as unknown as CartCheckoutOrderServices;
 
 const app = await buildApp({
   config: loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'silent' }),

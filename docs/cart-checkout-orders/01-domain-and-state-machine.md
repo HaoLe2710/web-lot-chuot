@@ -19,7 +19,8 @@ Order: PENDING ──Admin confirms eligible COD──> CONFIRMED
        CONFIRMED ──eligible Admin cancellation──> CANCELLED
        CONFIRMED ──production / shipping / delivery──> blocked until workflows are approved
 
-Payment: COD PENDING ──real payment evidence / approved reconciliation──> no transition implemented
+Payment: COD PENDING ──eligible COD confirmation──> remains PENDING
+Payment: MOCK_PAYMENT PENDING ──authorized Dev event──> SUCCEEDED | FAILED | EXPIRED
 
 Reservation: HELD ──eligible cancellation──> RELEASED
              HELD ──approved production start──> CONSUMED (existing Inventory service boundary; no Order production workflow)
@@ -31,4 +32,4 @@ COD confirmation changes only Order status. Payment remains `PENDING`; the servi
 
 Checkout is closed by default. To expose COD checkout, the deployment must explicitly set `CHECKOUT_COD_ENABLED=true`, `CHECKOUT_FLAT_SHIPPING_FEE_VND` and `CHECKOUT_TAX_AMOUNT_VND`. These variables are gates/configured amounts, not approval of a shipping or tax policy. A zero amount must be explicitly configured. The implementation applies a flat amount per order because the approved fee/tax formula is still TBD.
 
-Admin cancellation is closed by default and requires `ORDER_CANCELLATION_ENABLED=true`. COD confirmation is gated by the COD setting. No reservation expiry is assigned. Customer authentication, guest-cart expiry, payment expiry, bank/online payments, discounts, tax formula, shipping provider, refund, production approval/consumption timing, shipment and delivery confirmation remain TBD or not implemented.
+Admin cancellation is closed by default and requires `ORDER_CANCELLATION_ENABLED=true`. COD confirmation is gated by the COD setting. Mock Payment events are separately gated by `MOCK_PAYMENT_ENABLED=true` and an explicit `DEPLOYMENT_ENVIRONMENT=dev`. They do not confirm an order or change a reservation. No payment expiry deadline is assigned, and an explicit mock expiration event does not release stock. Mock shipment creation is gated on approved completed production jobs and consumed reservations. The current source does not implement a production workflow that creates those records. Customer authentication, guest-cart expiry, retry/refund policy, bank/online payments, discounts, tax formula, real shipping provider, redelivery, return, and shipment cancellation remain TBD or not implemented.

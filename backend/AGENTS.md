@@ -28,7 +28,7 @@ Hệ thống phục vụ **sản phẩm in sẵn và in theo thiết kế khách
 | API | **REST + OpenAPI** | Tạo contract từ route schemas, dùng cho FE codegen |
 | ORM & migrations | **Drizzle ORM + Drizzle Kit** | Migration được version hóa |
 | PostgreSQL driver | **node-postgres (`pg`)** | Core quản lý connection pools và transactions |
-| Database (Development) | **Supabase Free PostgreSQL 17.12** | Fresh target initialized from migrations `0000`–`0003`, Admin/RBAC seeded and restricted `pod_runtime` verified. The prior Aiven instance was not changed or accessed. Supabase is a PostgreSQL host only. |
+| Database (Development) | **Supabase Free PostgreSQL 17.12** | Migrations `0000`–`0003`, Admin/RBAC seed and restricted `pod_runtime` were verified. Phase 4 migration `0004` is generated but unapplied. The prior Aiven instance was not changed or accessed. Supabase is a PostgreSQL host only. |
 | Backend hosting (Development) | **Render Free Web Service** | Docker deployment `dep-dcioe7qfngtc73eb8m40` is live in Singapore at `https://web-lot-chuot-api-dev.onrender.com`, source SHA `2a5c54bd5a928f7e0fa5969a4e34b0e454cc4ad0`. Run #46 and current read-only health/readiness checks passed. Auto-deploy is Off. |
 | CI/CD (Development) | **GitHub Actions** | Run #46 verified Render and Admin deployment; run #49 verified Customer deployment and smoke. Quality gates, path selection, exact-SHA/stale-branch checks, per-target concurrency and provider-specific watermark namespaces are active. Feature-branch runs skip watermark persistence. |
 | Database (future Production) | **PostgreSQL self-hosted trên VPS** | Chỉ là định hướng vận hành, không yêu cầu triển khai ngay |
@@ -193,6 +193,16 @@ Tên file/namespace căn cứ convention thực tế. Không sinh hàng chục l
 - Render uses the Supabase Shared Session Pooler on port 5432 with restricted `pod_runtime`, `sslmode=verify-full` and `PG_POOL_MAX=3`. Preserve strict TLS and hostname verification.
 - Dev database logins are Supabase `postgres` for setup, migrations, bootstrap, permission seed and role provisioning, plus restricted `pod_runtime` for Fastify. Never place the `postgres` connection in Render runtime. Do not add `pod_migrator` or `pod_queue` for this phase. No queue worker is needed while business handler registrations are empty.
 - Disable the Supabase Data API if the application does not use it. Do not add Supabase Auth, SDK, Storage or frontend database access.
+
+### Phase 4 Mock Payment and Shipment boundaries
+
+- `backend/ecommerce/payments` and `backend/ecommerce/shipments` contain Dev-only provider contracts and business services. The mock flags default to false and require `DEPLOYMENT_ENVIRONMENT=dev`, independently of `NODE_ENV`.
+- Payment event processing uses exact integer VND units and provider reference checks. Payment success does not confirm an order or alter inventory. Failure and expiration do not release reservations. Refunds, retries, and timeout policy remain TBD.
+- Shipment creation requires a confirmed order, completed approved production jobs for every item, and matching consumed reservations. Do not bypass this gate. No current Production Management workflow creates those records.
+- Shipment delivery transitions order status only through the checked `PICKED_UP` and `DELIVERED` events. Delivery failure has no redelivery, return, or cancellation transition until those policies are approved.
+- The API permissions `payment:mock` and `shipment:mock` are defined in the source permission seed. Shared Dev permission seed has not been run for Phase 4.
+- Migration `0004` is additive and generated in source. It has not been applied to Supabase. Before enabling either feature flag, apply it through the approved operator process and verify `pod_runtime` CRUD grants on the new tables. Never run DDL through the runtime role.
+- Backend API and generated contracts are in scope for this phase. Admin and Customer UI code is outside the task boundary.
 
 ## 10. Media, custom artwork & print boundaries — CONFIRMED BASELINE
 

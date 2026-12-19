@@ -15,7 +15,11 @@
 - `order:search_contact`: search by name, email or phone.
 - `order:confirm`: eligible COD confirmation; does not change payment state.
 - `order:cancel`: eligible cancellation with reason; HELD reservations release atomically.
-- `order:fulfill` and `order:payment:reconcile`: permission definitions exist, but production, shipping, delivery and payment reconciliation actions remain blocked until their business workflows exist.
+- `order:fulfill`: the new Dev Mock Shipment creation route requires this permission and completed approved production jobs with consumed reservations. Current source has no production workflow that creates those records, so shipment creation remains blocked.
+- `payment:mock` and `shipment:mock`: Dev-only permissions for Mock Provider event routes. Definitions are in source and still require the approved shared permission seed before cloud use.
+- `order:payment:reconcile`: remains a permission definition for a future evidence-based real payment reconciliation workflow. Phase 4 does not implement that workflow.
+
+Mock Payment and Shipment routes and their exact transition rules are documented in [the Phase 4 API handoff](../mock-payment-shipment/04-api-contracts.md). Admin UI integration is not included in Phase 4.
 
 Writes also fail closed when the Backend database write-safety setting is disabled. No permission seed was run. The current controlled permission seed includes these definitions on the existing ADMIN role; it does not add them to every Staff role.
 

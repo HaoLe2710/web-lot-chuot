@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { parseMediaPathConfiguration, type MediaPathConfiguration } from '../core/shared/media-path-resolver.js';
 
 export type NodeEnvironment = 'development' | 'test' | 'production';
+export type DeploymentEnvironment = 'dev' | 'production';
 
 export interface CloudinaryConfig {
   cloudName: string;
@@ -11,6 +12,8 @@ export interface CloudinaryConfig {
 
 export interface CommercePolicyConfig {
   codEnabled: boolean;
+  mockPaymentEnabled: boolean;
+  mockShipmentEnabled: boolean;
   flatShippingFeeVnd: string | null;
   taxAmountVnd: string | null;
   cancellationEnabled: boolean;
@@ -18,6 +21,7 @@ export interface CommercePolicyConfig {
 
 export interface AppConfig {
   nodeEnv: NodeEnvironment;
+  deploymentEnvironment: DeploymentEnvironment;
   host: string;
   port: number;
   logLevel: 'fatal' | 'error' | 'warn' | 'info' | 'debug' | 'trace' | 'silent';
@@ -58,7 +62,9 @@ export type AppConfigurationErrorCode =
   | 'MEDIA_PATH_CONFIG_INVALID'
   | 'CHECKOUT_BOOLEAN_INVALID'
   | 'CHECKOUT_VND_AMOUNT_INVALID'
-  | 'CHECKOUT_CONFIGURATION_INCOMPLETE';
+  | 'CHECKOUT_CONFIGURATION_INCOMPLETE'
+  | 'DEPLOYMENT_ENVIRONMENT_INVALID'
+  | 'MOCK_PROVIDER_OUTSIDE_DEV';
 
 export class AppConfigurationError extends Error {
   constructor(
@@ -236,6 +242,18 @@ function readBoolean(env: NodeJS.ProcessEnv, name: string): boolean {
   throw new AppConfigurationError('CHECKOUT_BOOLEAN_INVALID', `${name} must be true or false.`);
 }
 
+function readDeploymentEnvironment(env: NodeJS.ProcessEnv, nodeEnv: NodeEnvironment): DeploymentEnvironment {
+  const value = env.DEPLOYMENT_ENVIRONMENT?.trim().toLowerCase();
+  if (value === 'dev' || value === 'production') return value;
+  if (value) {
+    throw new AppConfigurationError(
+      'DEPLOYMENT_ENVIRONMENT_INVALID',
+      'DEPLOYMENT_ENVIRONMENT must be dev or production.',
+    );
+  }
+  return nodeEnv === 'development' || nodeEnv === 'test' ? 'dev' : 'production';
+}
+
 function readVndAmount(env: NodeJS.ProcessEnv, name: string): string | null {
   const value = env[name]?.trim();
   if (!value) return null;
@@ -245,18 +263,30 @@ function readVndAmount(env: NodeJS.ProcessEnv, name: string): string | null {
   return `${value}.00`;
 }
 
-function readCommercePolicy(env: NodeJS.ProcessEnv): CommercePolicyConfig {
+function readCommercePolicy(
+  env: NodeJS.ProcessEnv,
+  deploymentEnvironment: DeploymentEnvironment,
+  deploymentEnvironmentExplicit: boolean,
+): CommercePolicyConfig {
   const codEnabled = readBoolean(env, 'CHECKOUT_COD_ENABLED');
+  const mockPaymentEnabled = readBoolean(env, 'MOCK_PAYMENT_ENABLED');
+  const mockShipmentEnabled = readBoolean(env, 'MOCK_SHIPMENT_ENABLED');
   const flatShippingFeeVnd = readVndAmount(env, 'CHECKOUT_FLAT_SHIPPING_FEE_VND');
   const taxAmountVnd = readVndAmount(env, 'CHECKOUT_TAX_AMOUNT_VND');
   const cancellationEnabled = readBoolean(env, 'ORDER_CANCELLATION_ENABLED');
-  if (codEnabled && (flatShippingFeeVnd === null || taxAmountVnd === null)) {
+  if ((mockPaymentEnabled || mockShipmentEnabled) && (!deploymentEnvironmentExplicit || deploymentEnvironment !== 'dev')) {
     throw new AppConfigurationError(
-      'CHECKOUT_CONFIGURATION_INCOMPLETE',
-      'Enabling COD checkout requires explicit flat shipping and tax amounts, including an explicit 0 when that is the approved amount.',
+      'MOCK_PROVIDER_OUTSIDE_DEV',
+      'Mock payment and shipment providers require an explicit DEPLOYMENT_ENVIRONMENT=dev setting.',
     );
   }
-  return { codEnabled, flatShippingFeeVnd, taxAmountVnd, cancellationEnabled };
+  if ((codEnabled || mockPaymentEnabled) && (flatShippingFeeVnd === null || taxAmountVnd === null)) {
+    throw new AppConfigurationError(
+      'CHECKOUT_CONFIGURATION_INCOMPLETE',
+      'Enabling COD or Mock Payment checkout requires explicit flat shipping and tax amounts, including an explicit 0 when that is the approved amount.',
+    );
+  }
+  return { codEnabled, mockPaymentEnabled, mockShipmentEnabled, flatShippingFeeVnd, taxAmountVnd, cancellationEnabled };
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -265,6 +295,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   if (nodeEnv !== 'development' && nodeEnv !== 'test' && nodeEnv !== 'production') {
     throw new AppConfigurationError('NODE_ENV_INVALID', 'NODE_ENV must be development, test, or production.');
   }
+  const deploymentEnvironment = readDeploymentEnvironment(env, nodeEnv);
 
   const customerOrigin = readOrigin(
     env.CUSTOMER_ORIGIN,
@@ -291,10 +322,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
   const databaseSslCaBase64 = env.DATABASE_SSL_CA_BASE64?.trim();
   const cloudinary = readCloudinary(env);
   const productMediaNamespace = readProductMediaNamespace(env.PRODUCT_MEDIA_NAMESPACE, cloudinary !== undefined);
-  const commercePolicy = readCommercePolicy(env);
+  const commercePolicy = readCommercePolicy(
+    env,
+    deploymentEnvironment,
+    Boolean(env.DEPLOYMENT_ENVIRONMENT?.trim()),
+  );
 
   return {
     nodeEnv,
+    deploymentEnvironment,
     host: nodeEnv === 'production' ? '0.0.0.0' : env.HOST?.trim() || '127.0.0.1',
     port: readPort(env.PORT),
     logLevel: logLevel as AppConfig['logLevel'],

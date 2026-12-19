@@ -5,7 +5,11 @@ import type {
   idempotencyRecords,
   orderItems,
   orders,
+  paymentEvents,
   payments,
+  productionJobs,
+  shipmentEvents,
+  shipments,
   stockReservations,
 } from '../database/schema/tables.js';
 import type { JsonObject } from '../database/schema/shared.js';
@@ -16,6 +20,13 @@ export type CartItemRow = typeof cartItems.$inferSelect;
 export type OrderRow = typeof orders.$inferSelect;
 export type OrderItemRow = typeof orderItems.$inferSelect;
 export type PaymentRow = typeof payments.$inferSelect;
+export type PaymentEventRow = typeof paymentEvents.$inferSelect;
+export type ShipmentRow = typeof shipments.$inferSelect;
+export type ShipmentEventRow = typeof shipmentEvents.$inferSelect;
+export type ProductionJobRow = typeof productionJobs.$inferSelect;
+export type PaymentSummaryRow = Pick<PaymentRow,
+  'id' | 'orderId' | 'method' | 'provider' | 'status' | 'amount' | 'currency' |
+  'providerReference' | 'confirmedBy' | 'paidAt' | 'expiresAt' | 'createdAt' | 'updatedAt'>;
 export type ReservationRow = typeof stockReservations.$inferSelect;
 export type IdempotencyRecordRow = typeof idempotencyRecords.$inferSelect;
 export type AuditLogRow = typeof auditLogs.$inferSelect;
@@ -102,6 +113,13 @@ export interface CommerceTransaction {
   inventory: InventoryStore;
 }
 
+export type CreatePaymentInput = Pick<PaymentRow, 'orderId' | 'method' | 'provider' | 'status' | 'amount' | 'currency' | 'expiresAt'> &
+  Partial<Pick<PaymentRow, 'providerReference' | 'idempotencyKey' | 'amountMinorUnits'>>;
+
+export type CreatePaymentEventInput = Omit<PaymentEventRow, 'id' | 'createdAt'>;
+export type CreateShipmentInput = Pick<ShipmentRow, 'orderId' | 'provider' | 'trackingNumber' | 'status'>;
+export type CreateShipmentEventInput = Omit<ShipmentEventRow, 'id' | 'createdAt'>;
+
 export interface CommerceStore {
   transaction<T>(work: (transaction: CommerceTransaction) => Promise<T>): Promise<T>;
 
@@ -129,12 +147,26 @@ export interface CommerceStore {
 
   createOrder(input: CreateOrderInput): Promise<OrderRow>;
   createOrderItem(input: CreateOrderItemInput): Promise<OrderItemRow>;
-  createPayment(input: Pick<PaymentRow, 'orderId' | 'method' | 'provider' | 'status' | 'amount' | 'currency' | 'expiresAt'>): Promise<PaymentRow>;
+  createPayment(input: CreatePaymentInput): Promise<PaymentSummaryRow>;
   getOrder(id: string, lock?: boolean): Promise<OrderRow | null>;
+  getOrderForGuest(id: string, tokenHash: string): Promise<OrderRow | null>;
   getOrderByNumberForGuest(orderNumber: string, tokenHash: string): Promise<OrderRow | null>;
   listOrders(query: AdminOrderQuery): Promise<{ items: OrderRow[]; total: number }>;
   listOrderItems(orderIds: string[]): Promise<OrderItemRow[]>;
-  listPayments(orderIds: string[]): Promise<PaymentRow[]>;
+  listPayments(orderIds: string[]): Promise<PaymentSummaryRow[]>;
+  getPayment(id: string, lock?: boolean): Promise<PaymentRow | null>;
+  updatePayment(id: string, input: Pick<PaymentRow, 'status' | 'paidAt' | 'failureReason'>): Promise<PaymentRow | null>;
+  createPaymentEvent(input: CreatePaymentEventInput): Promise<PaymentEventRow>;
+  getPaymentEvent(provider: string, providerEventId: string): Promise<PaymentEventRow | null>;
+  listPaymentEvents(paymentId: string): Promise<PaymentEventRow[]>;
+  getShipmentByOrderId(orderId: string, lock?: boolean): Promise<ShipmentRow | null>;
+  getShipment(id: string, lock?: boolean): Promise<ShipmentRow | null>;
+  createShipment(input: CreateShipmentInput): Promise<ShipmentRow>;
+  updateShipment(id: string, input: Pick<ShipmentRow, 'status' | 'failureReason' | 'pickedUpAt' | 'deliveredAt'>): Promise<ShipmentRow | null>;
+  createShipmentEvent(input: CreateShipmentEventInput): Promise<ShipmentEventRow>;
+  getShipmentEvent(provider: string, providerEventId: string): Promise<ShipmentEventRow | null>;
+  listShipmentEvents(shipmentId: string, appliedOnly?: boolean): Promise<ShipmentEventRow[]>;
+  listProductionJobs(orderId: string, lock?: boolean): Promise<ProductionJobRow[]>;
   listReservations(orderId: string, lock?: boolean): Promise<ReservationRow[]>;
   listAuditHistory(orderId: string): Promise<Array<{ log: AuditLogRow; actor: { id: string; email: string; displayName: string | null } | null }>>;
   createAuditLog(input: Pick<AuditLogRow, 'actorUserId' | 'action' | 'resourceType' | 'resourceId' | 'requestId' | 'details'>): Promise<AuditLogRow>;

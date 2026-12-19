@@ -26,6 +26,8 @@ const ADMIN_PERMISSIONS = [
   ['order:cancel', 'Cancel eligible orders and release held stock with a reason'],
   ['order:fulfill', 'Perform production and shipping commands when their workflows are available'],
   ['order:payment:reconcile', 'Reconcile a payment using an approved evidence workflow'],
+  ['payment:mock', 'Submit Dev-only mock payment events through payment validation'],
+  ['shipment:mock', 'Submit Dev-only mock shipment events through shipment validation'],
 ] as const;
 
 class DrizzleIdentityStore implements IdentityStore {

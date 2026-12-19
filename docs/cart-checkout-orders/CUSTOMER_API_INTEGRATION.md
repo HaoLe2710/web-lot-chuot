@@ -110,7 +110,7 @@ Idempotency-Key: checkout-<stable-client-generated-key>
 }
 ```
 
-On success the response contains order ID/number, `PENDING` status, currency, total and COD payment `PENDING`. Keep the same key and exact body for retries. A changed quote returns `409 PRICING_CHANGED`; fetch a new quote and get the customer's confirmation before retrying with a new key. Checkout recomputes all prices and aggregates shared phôi demand by Inventory Item under database locks.
+On success the response contains order ID/number, `PENDING` status, currency, total and a payment summary with ID, method, status, provider, transaction reference, amount and currency. Keep the same key and exact body for retries. A changed quote returns `409 PRICING_CHANGED`; fetch a new quote and get the customer's confirmation before retrying with a new key. Checkout recomputes all prices and aggregates shared phôi demand by Inventory Item under database locks.
 
 Success response shape (all values are illustrative; the amount must match the accepted quote and does not define a shipping or tax policy):
 
@@ -122,7 +122,15 @@ Success response shape (all values are illustrative; the amount must match the a
     "status": "PENDING",
     "currency": "VND",
     "totalAmount": "281000.00",
-    "payment": { "method": "COD", "status": "PENDING" }
+    "payment": {
+      "id": "pay_…",
+      "method": "COD",
+      "status": "PENDING",
+      "provider": null,
+      "transactionReference": null,
+      "amount": "125000.00",
+      "currency": "VND"
+    }
   }
 }
 ```
@@ -131,7 +139,7 @@ Success response shape (all values are illustrative; the amount must match the a
 
 Guest order lookup uses the same session cookie after checkout. The response is a safe order snapshot: display Product/Variant data, option labels, public thumbnail references, paid-at-purchase values, payment state and contact/address. It excludes private artwork/storage credentials and internal Inventory IDs/configuration. Incorrect order number or cookie returns the same `404 ORDER_NOT_FOUND` response.
 
-Order starts `PENDING`. Admin may confirm eligible COD orders to `CONFIRMED`; payment remains `PENDING`. Eligible pre-production cancellation may set `CANCELLED` and release HELD phôi. Processing, shipping, delivery, payment success/refund, reservation expiry and customer account history are not available in this phase.
+Order starts `PENDING`. Admin may confirm eligible COD orders to `CONFIRMED`; payment remains `PENDING`. Eligible pre-production cancellation may set `CANCELLED` and release HELD phôi. Phase 4 adds a separate Dev-only Mock Payment event API. Payment success does not confirm the order or change inventory. Shipment creation remains behind approved completed production jobs and consumed reservations, which current source does not create. Refund, reservation expiry, real carrier integration and customer account history remain unavailable.
 
 ## Error and retry handling
 
@@ -158,4 +166,4 @@ Errors use RFC 9457 Problem Details: `application/problem+json` with `status`, `
 
 ## Integration readiness
 
-Ready at API-contract level: guest Cart CRUD, availability/quote, feature-gated COD checkout, guest order lookup, Admin list/detail/history and policy-gated Admin confirm/cancel. Runtime readiness requires database migration 0003 and approved explicit policy configuration. No Customer BFF source was changed. Implement BFF cookie forwarding, Set-Cookie relay, Origin forwarding and stable checkout idempotency handling in the Customer-owned codebase before browser integration.
+The original Cart/Checkout/Order API contract is extended by the Phase 4 handoff in [docs/mock-payment-shipment/FRONTEND_API_INTEGRATION.md](../mock-payment-shipment/FRONTEND_API_INTEGRATION.md). Mock endpoints are source contracts only until CI, migration, role grants, permission seed and cloud runtime verification are complete. No Customer BFF source was changed. Implement BFF cookie forwarding, Set-Cookie relay, Origin forwarding and stable checkout idempotency handling in the Customer-owned codebase before browser integration.
