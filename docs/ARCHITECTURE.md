@@ -1,8 +1,8 @@
 # POD Commerce architecture
 
-**Last reviewed:** 2026-12-18
-**Evidence baseline:** Supabase and Render evidence is recorded below. GitHub Actions run #43 deployed Admin and Customer from source SHA `d8e42a46357e580e65806425d1aa688b41108041`. The current active Admin version is `4543c4ba-b8e6-42d7-849a-7845f764ec09` at deployment `b68620a3-2703-4818-a65e-a298b594baef`; Customer is active at version `e70dc10d-3885-41a6-a17c-902067e9795d`, deployment `5e2fde21-412f-4a14-a7fa-0efe1eedc091`. Both were confirmed at 100% traffic through Cloudflare REST metadata.
-**Status:** Supabase schema, Admin/RBAC bootstrap, restricted runtime role and Render API are verified. Feature pushes run GitHub Actions quality checks only; provider deployment jobs are restricted to `dev` pushes or manual dispatch. Run #43 passed quality and both Wrangler uploads, then failed because the old verifier read `annotations.workers_message`. The corrected verifier checks the REST key, the API's active deployment entry, its 100% version and matching version annotation/source binding. Local policy/provider tests passed 36/36, and the corrected verifier passed read-only against both live Workers. GitHub Actions run #44 passed quality-only checks on the verifier-fix commit. Run #43 did not save Worker watermarks or execute Cloudflare smoke steps. Customer source and business/UI behavior remain unchanged, and Customer auto-deploy remains gated off. Long cold-start/sleep recovery and resource optimization are deferred. Overall infrastructure readiness remains **NOT READY**.
+**Last reviewed:** 2026-12-19
+**Evidence baseline:** Render deployment `dep-dcioe7qfngtc73eb8m40` is live on source SHA `2a5c54bd5a928f7e0fa5969a4e34b0e454cc4ad0`. Admin deployment `378a9527-ae01-42fc-9a38-feffaf72c354` / version `6cd04059-7ddd-4bbc-83bc-ad6d8b8d0a86` is on SHA `2a5c54bd5a928f7e0fa5969a4e34b0e454cc4ad0`. Customer deployment `2b0e3850-3382-47a6-be42-78fa6bc40ede` / version `3d45f052-c34e-4e1e-bc90-87cc36983ee0` is on SHA `dbf2d5f93a44a339d0c5e0ef15bdfaef4b4d6032`. GitHub Actions verifiers recorded matching source metadata and active 100% traffic.
+**Status:** **DEV_READY_WITH_LIMITATIONS.** GitHub Actions run #46 passed Render and Admin deploy jobs, including exact-SHA, health/readiness and active Worker metadata checks, but the overall run failed at the earlier Customer checkout smoke assertion. Run #49 completed successfully for Customer deployment, active-version verification and smoke. A direct read-only smoke on 2026-12-19 also passed Render health/readiness, all 14 Customer routes, preview-only checkout safety and hero image delivery. Exact-origin CORS passed for Admin and Customer, and an untrusted origin received no allow-origin header. Customer authentication, durable guest cart, real order/checkout, product-detail data and full browser commerce acceptance remain incomplete. Current-version Admin browser acceptance and independently verifiable Worker resource-limit telemetry remain open. Extended cold-start optimization is backlog, not a blocker. Hostless, Netlify and Aiven remain intact.
 
 ## System shape
 
@@ -20,19 +20,7 @@ flowchart TB
     admin --> shared
     customer --> shared
   end
-  subgraph current[Current Dev providers, last evidenced deployments]
-    gh[GitHub Actions]
-    netlify[Netlify Admin and Customer]
-    hostless[Hostless API]
-    aiven[Aiven PostgreSQL]
-    cloudinary[Cloudinary]
-    gh --> netlify
-    gh --> hostless
-    netlify --> hostless
-    hostless --> aiven
-    hostless --> cloudinary
-  end
-  subgraph target[Owner-confirmed Dev target, Supabase schema initialized]
+  subgraph current[Current deployed Dev infrastructure]
     gha[GitHub Actions]
     cfadmin[Cloudflare Workers Admin]
     cfcustomer[Cloudflare Workers Customer]
@@ -45,6 +33,13 @@ flowchart TB
     gha --> cfadmin
     gha --> cfcustomer
     gha --> render
+  end
+  subgraph rollback[Legacy providers retained for rollback]
+    netlify[Netlify Admin and Customer]
+    hostless[Hostless API]
+    aiven[Aiven PostgreSQL]
+    netlify --> hostless
+    hostless --> aiven
   end
 ```
 
@@ -60,7 +55,7 @@ flowchart TB
 | Cart, checkout, orders | `backend/ecommerce/cart`, `checkout`, `orders`, and `cart-checkout-orders` coordinate guest cart, checkout quote, order transitions, idempotency and inventory use cases. | Checkout is currently fail-closed in the latest acceptance report. No payment success or shipment is implied by order creation. |
 | Queue | Core `pg-boss` adapter, event manager, and `backend/src/worker.ts`. | Queue foundation exists. Worker business registrations are empty, so no expiry/notification/production handler is operational. |
 | Admin | `frontend/admin` contains the task-focused UI and same-origin `/api/v1` proxy. | BFF exposes the existing public readiness check, uses separate configurable request/readiness timeouts, retries readiness a bounded number of times on Admin entry, and preserves cookies on temporary refresh failures. The login page renders as `POST /login` with controls disabled until React hydration, then uses the existing JSON BFF flow. Three fake-credential regression tests and live Worker checks passed. There is no self-service password recovery handler. The operator recovery utility uses Argon2id and revokes refresh tokens after an approved password change; stateless access tokens may remain valid up to 15 minutes. The Dev Admin password was changed and five refresh tokens revoked. |
-| Customer | `frontend/customer` is the public storefront. It performs server-side catalog fetches and contains active product presentation work. | The source uses `NEXT_PUBLIC_API_BASE_URL` for server-side catalog reads and `NEXT_PUBLIC_SITE_URL` for canonical product metadata. Vinext/Cloudflare Worker `web-lot-chuot-customer-dev` is deployed. No Customer BFF, guest-cart cookie/session, or real checkout integration exists in the current source. Cart/account/order content remains preview/localStorage behavior and checkout is fail-closed. Run #43 did not run live browser smoke checks. |
+| Customer | `frontend/customer` is the public storefront. It performs server-side catalog fetches and contains active product presentation work. | The source uses `NEXT_PUBLIC_API_BASE_URL` for server-side catalog reads and `NEXT_PUBLIC_SITE_URL` for canonical product metadata. Vinext/Cloudflare Worker `web-lot-chuot-customer-dev` is deployed and current HTTP smoke passed. No Customer BFF, guest-cart cookie/session, or real checkout integration exists in source. Cart/account/order content remains preview/localStorage behavior and checkout is fail-closed. Full browser commerce acceptance is open. |
 | Shared API contract | `backend/openapi.json` and `frontend/global/src/api/schema.d.ts` provide generated contract types. | Do not hand-author a duplicate DTO or point a frontend at the database. |
 
 ## Request and data flow
@@ -69,26 +64,26 @@ flowchart TB
 
 1. Admin checks `/api/v1/health/ready` through its same-origin BFF before session verification. The BFF calls the existing Fastify readiness route with `ADMIN_BFF_READINESS_TIMEOUT_MS`. The Admin retries only this GET up to six times with a two-second delay. Other requests use `ADMIN_BFF_UPSTREAM_TIMEOUT_MS`, default 10 seconds. Both settings are server-side and no-store is preserved.
 2. Normal Admin API requests pass through the same-origin BFF. It validates Origin/CSRF, forwards only approved headers, preserves the original request body and relevant `Idempotency-Key`, and relays safe response headers. It does not automatically retry a mutation after a network timeout.
-3. Customer pages fetch catalog data server-side using `NEXT_PUBLIC_API_BASE_URL`. Customer source remains with its active owner. Define server runtime binding behavior during a future Cloudflare spike.
+3. Customer pages fetch catalog data server-side using the deployment-time public variable `NEXT_PUBLIC_API_BASE_URL`. Product canonical metadata uses `NEXT_PUBLIC_SITE_URL`. Both current values target the deployed Render API and Customer Worker origins. Runtime-configurable bindings would require separate implementation work.
 4. Fastify authenticates customer/Admin requests, enforces RBAC/ownership and business policy, and accesses PostgreSQL through Core `pg`/Drizzle repositories.
 5. Fastify uses Cloudinary through the Core storage adapter. Frontend image references point to configured remote image hosts.
 6. TypeBox routes generate OpenAPI. The shared frontend package carries generated types.
 
-### Proposed target flow
+### Deployed Dev flow and acceptance limits
 
-Admin and Customer Workers are deployed separately and use the Render Fastify API over HTTPS. Admin Worker `web-lot-chuot-admin-dev` retains its BFF boundary. Earlier API/browser checks covered readiness, Admin login/session, refresh/logout, RBAC, CSRF, secure cookies, the 14 Admin routes, fixtures and one Render sleep recovery. Those test results belong to the earlier tested version. Run #43 deployed Admin and Customer at source SHA `d8e42a46357e580e65806425d1aa688b41108041`; direct Cloudflare REST checks confirm both active versions at 100%, with matching deployment/version annotations and `SOURCE_COMMIT_SHA` bindings. The run did not proceed to browser smoke because the old verifier used the wrong annotation key. Resource-limit outcomes remain unverified. No cloud settings were changed in the verifier correction. The confirmed Supabase project ref `onthsnzokuzripifahpx` reports PostgreSQL 17.12 through the Singapore Session Pooler. Migrations `0000`–`0003` are applied, and the verified schema matches Backend source. Admin/RBAC bootstrap and `pod_runtime` are verified. Render is connected and readiness passes. No Aiven data is copied. Fastify remains the authority for auth, RBAC, data ownership, checkout, inventory, orders and media authorization. Cloudinary remains unchanged.
+Admin and Customer Workers are deployed separately and use the Render Fastify API over HTTPS. Admin Worker `web-lot-chuot-admin-dev` retains its BFF boundary. Earlier Admin browser checks covered readiness, login/session, refresh/logout, RBAC, CSRF, secure cookies, all 14 routes, fixtures and one Render sleep recovery, but apply to an earlier version. Current Admin `/login` and Customer home routes return HTTP 200. Run #46 verified the latest Render and Admin releases; run #49 verified the current Customer version, its 100% active traffic and matching `SOURCE_COMMIT_SHA` binding. Direct Customer smoke and exact-origin CORS checks passed. Supabase project `onthsnzokuzripifahpx` reports PostgreSQL 17.12 through the Singapore Session Pooler. Migrations `0000`–`0003` are applied, and the verified schema matches Backend source. Admin/RBAC bootstrap and `pod_runtime` are verified. Fastify remains the authority for auth, RBAC, data ownership, checkout, inventory, orders and media authorization. Customer does not yet implement its backend guest-cart/session or order flow. Cloudinary remains unchanged.
 
-The Render service, Free tier, Singapore region and exact deployed Backend SHA are verified. Liveness/readiness and scoped Admin/business API checks pass. Admin and Customer are deployed to separate Free `workers.dev` Workers. Run #43 confirmed provider deployments at the exact source SHA, but it did not pass Cloudflare verification or browser smoke. Hostless and Netlify remain for rollback, and no custom domain or DNS change is implied.
+The Render service, Free tier, Singapore region and exact deployed Backend SHA are verified. Liveness/readiness and scoped Admin/business API checks pass. Admin and Customer are deployed to separate Free `workers.dev` Workers. Runs #46 and #49 verified provider deployment metadata and current active versions. Run #49 and a direct HTTP smoke passed Customer smoke, while full browser and commerce acceptance remain incomplete. Hostless and Netlify remain for rollback, and no custom domain or DNS change is implied.
 
 ## Infrastructure state
 
 | Environment concern | AS-IS, source and latest dated evidence | Confirmed target | Status |
 |---|---|---|---|
-| Backend | Hostless Docker is the last historically recorded API path, exact SHA `2df513db6a48f7fdc57142e9548abc8744a917f0` on 2026-12-01. | Render Free Docker in Singapore, root context and `backend/Dockerfile`. Deployed feature SHA `51e5b5af013c63b544d2eb3667c0c5ba2f5cc626`. | **DEPLOYED, DATABASE READY, SCOPED API TESTS PASSED**. Auto-deploy is Off. Liveness/readiness and authentication/business smoke tests pass. Checkout/cancellation remain fail-closed. |
+| Backend | Hostless Docker is the last historically recorded API path, exact SHA `2df513db6a48f7fdc57142e9548abc8744a917f0` on 2026-12-01. | Render Free Docker in Singapore, root context and `backend/Dockerfile`. Deployment `dep-dcioe7qfngtc73eb8m40`, source SHA `2a5c54bd5a928f7e0fa5969a4e34b0e454cc4ad0`. | **DEPLOYED, DATABASE READY, HEALTH/READINESS PASSED**. Auto-deploy is Off. Checkout/cancellation remain fail-closed. |
 | Database | Aiven PostgreSQL remains unchanged and was not accessed during this work. Its live `0003` state is unknown. | Owner-confirmed Supabase project ref `onthsnzokuzripifahpx`, Singapore Session Pooler. PostgreSQL 17.12. All four source migrations are applied. | **SCHEMA AND RUNTIME VERIFIED**. Ledger hashes/timestamps and source table/column sets match. `pod_runtime` has least-privilege table access and strict client TLS. `pg_stat_ssl` reports the pooler's upstream session as unencrypted. No project SSL setting was changed. Render readiness and API reads work through the configured role. |
-| Admin/Customer | Admin and Customer are on separate Cloudflare Workers Free services. Earlier Netlify deployments are retained for rollback. | Separate Cloudflare Workers. | **BOTH WORKERS DEPLOYED; LIVE METADATA VERIFIED** at source SHA `d8e42a46357e580e65806425d1aa688b41108041`, each with one active version at 100%. Browser acceptance for the current versions is pending. |
+| Admin/Customer | Admin and Customer are on separate Cloudflare Workers Free services. Earlier Netlify deployments are retained for rollback. | Admin deployment/version `378a9527-ae01-42fc-9a38-feffaf72c354` / `6cd04059-7ddd-4bbc-83bc-ad6d8b8d0a86`, SHA `2a5c54bd5a928f7e0fa5969a4e34b0e454cc4ad0`; Customer deployment/version `2b0e3850-3382-47a6-be42-78fa6bc40ede` / `3d45f052-c34e-4e1e-bc90-87cc36983ee0`, SHA `dbf2d5f93a44a339d0c5e0ef15bdfaef4b4d6032`. | **DEPLOYED; ACTIONS METADATA VERIFICATION PASSED**. Customer HTTP smoke passed. Full Customer browser/commerce acceptance and current-version Admin browser acceptance remain open. |
 | Media | Cloudinary | Cloudinary | Current and target provider |
-| CI/CD | GitHub Actions with Hostless and Netlify selection, exact-SHA verification | GitHub Actions deploying exact commit to Render and separate Admin/Customer Workers | **PROVIDER RUN OBSERVED; CLOUDFLARE VERIFIER CORRECTED LOCALLY**. Run #43's old verifier timed out on the wrong annotation key. Local provider tests and read-only live verification pass after the fix. Worker watermarks and browser smoke remain pending a successful controlled Actions run. Old Hostless/Netlify watermarks are not read by the new workflow. |
+| CI/CD | GitHub Actions with Hostless and Netlify selection, exact-SHA verification | GitHub Actions deploying exact commit to Render and separate Admin/Customer Workers | **PROVIDER WORKFLOW VERIFIED**. Run #46 verified Render and Admin. Run #49 verified Customer and passed its smoke. Feature-branch runs skip watermark persistence. Old Hostless/Netlify watermarks do not establish new deployments. |
 
 For current deployment details and limitations, see [current-state assessment](deployment/infrastructure-migration/01-current-state-assessment.md). For each target decision and evidence, see [ADR-001](decisions/ADR-001-dev-infrastructure-migration.md).
 
@@ -122,4 +117,4 @@ For current deployment details and limitations, see [current-state assessment](d
 - Customer catalog fetch: `frontend/customer/src/lib/catalog.ts`.
 - Deployment policy: `.github/workflows/ci.yml`, `.github/scripts/`.
 
-Admin BFF readiness/session recovery and provider-neutral TLS diagnostics are in source. The Supabase Dev database is initialized and runtime access is verified. Render is live at Backend SHA `51e5b5af013c63b544d2eb3667c0c5ba2f5cc626` with readiness and scoped API tests passed. Its Health Check Path is `/api/v1/health` and auto-deploy is Off. The Admin Worker version `71a23685-cfe1-4c21-9ae6-7fb61147ad71` was manually deployed from the local working tree at feature-branch HEAD `bb186382fb910722c1480fc78cb97c8e770d07ba`; the login security fix was committed later at `2faf0c3f46f40afa67852062560b3be1f599f1aa` and is not included in that live version. Render `ADMIN_ORIGIN` matches its exact origin. The remote `dev` branch remains unchanged. Browser login, all 14 route responses, restricted-role denial, secure cookies and 17-minute Render sleep recovery passed. Cloudinary rendering and a separately forced API outage remain unverified. Overall runtime acceptance remains NOT READY until resource-limit outcome verification is available. See [project status](PROJECT_STATUS.md) and [roadmap](ROADMAP.md) for current evidence.
+The earlier security-phase Admin Worker version `71a23685-cfe1-4c21-9ae6-7fb61147ad71` and its browser/sleep results are historical and do not establish current-version browser acceptance. Current releases are recorded in the infrastructure table above. Cloudinary rendering, a separately forced API outage and independently verifiable Worker resource-limit outcomes remain open. Render `ADMIN_ORIGIN` and `CUSTOMER_ORIGIN` are configured to their exact Worker origins. Extended cold-start optimization is backlog. See [project status](PROJECT_STATUS.md) and [roadmap](ROADMAP.md) for current evidence.

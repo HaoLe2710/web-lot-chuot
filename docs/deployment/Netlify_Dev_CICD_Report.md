@@ -1,5 +1,7 @@
 # Netlify Dev CI/CD Report
 
+> Historical deployment record. Netlify is retained for rollback and is not the current Dev Admin/Customer deployment target. Current Worker IDs, versions and smoke evidence are in the [final readiness report](infrastructure-migration/08-final-readiness-report.md). This file documents prior Netlify behavior only.
+
 ## Workflow
 
 Commit `23363fd` on `dev` extends `.github/workflows/ci.yml`. Pushes to `main` and `dev`, pull requests, and manual dispatch run the existing frozen install, lint, typecheck, unit tests, and build gates. Manual dispatch offers Customer, Admin, or both.

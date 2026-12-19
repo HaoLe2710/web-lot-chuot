@@ -1,8 +1,8 @@
 # Render Backend compatibility assessment
 
-**Reviewed:** 2026-12-18
+**Reviewed:** 2026-12-19
 **Target:** one Render Free Docker Web Service in Singapore.
-**Readiness:** **DEPLOYED, DATABASE READY, SCOPED LIVE API TESTS PASSED**. Dashboard confirms the live service and exact SHA `51e5b5af013c63b544d2eb3667c0c5ba2f5cc626`. The owner configured `pod_runtime` with `sslmode=verify-full`; liveness, readiness, Admin login/RBAC, read-only commerce endpoints and fail-closed checkout/cancellation checks passed. Render Free utilization metrics remain unavailable.
+**Readiness:** **DEPLOYED, DATABASE READY, HEALTH/READINESS PASSED**. Render deployment `dep-dcioe7qfngtc73eb8m40` is live at `https://web-lot-chuot-api-dev.onrender.com` on source SHA `2a5c54bd5a928f7e0fa5969a4e34b0e454cc4ad0`. Run #46 verified the exact SHA, health and readiness. A direct read-only Customer smoke on 2026-12-19 again passed health/readiness. The owner configured restricted `pod_runtime` with strict TLS and hostname verification; auto-deploy remains Off. Render Free application utilization metrics remain unavailable. Earlier scoped Admin/API and fail-closed checkout/cancellation checks are recorded below.
 
 ## Owner update — 2026-12-18
 
@@ -77,7 +77,7 @@ Official provider sources: [Free services](https://render.com/docs/free), [compu
 
 ### Dashboard configuration reference
 
-The owner-created service already exists, and its exact deployment is verified. Continue on that service rather than creating a duplicate. Its Dashboard confirms Free in Singapore and auto-deploy Off. The owner confirms the runtime `DATABASE_URL` uses `pod_runtime` with `sslmode=verify-full`; TLS and the role safety guard report no errors. Secret values were not inspected or recorded. `CUSTOMER_ORIGIN` and `ADMIN_ORIGIN` remain pending the future Cloudflare hostname.
+The owner-created service already exists, and its exact deployment is verified. Continue on that service rather than creating a duplicate. Its Dashboard confirms Free in Singapore and auto-deploy Off. The owner confirms the runtime `DATABASE_URL` uses `pod_runtime` with `sslmode=verify-full`; TLS and the role safety guard report no errors. Secret values were not inspected or recorded. Render `ADMIN_ORIGIN` and `CUSTOMER_ORIGIN` are configured to the exact deployed Cloudflare Worker origins. Direct CORS checks allowed each expected origin and omitted `Access-Control-Allow-Origin` for an untrusted origin.
 
 1. Keep using the existing service. Dashboard confirms the feature branch and live SHA `51e5b5af013c63b544d2eb3667c0c5ba2f5cc626`, Free plan, Singapore region, auto-deploy Off and Health Check Path `/api/v1/health`.
 2. The owner confirms the database runtime uses `pod_runtime` through Supabase with `sslmode=verify-full`. Render liveness/readiness, TLS configuration and the database role guard were verified. Do not substitute the Supabase `postgres` operator URI.
@@ -86,7 +86,7 @@ The owner-created service already exists, and its exact deployment is verified. 
 
 ## Runtime, security, and environment requirements
 
-- Keep `DATABASE_URL` TLS-enabled and certificate-verified. For a Render container, provide the Supabase CA through `DATABASE_SSL_CA_BASE64`. The source retains an Aiven fallback certificate path for the current Hostless environment. The local `.env.example` now points to the Supabase CA path, and Render should use the Base64 CA variable. TLS verification must remain enabled.
+- Keep `DATABASE_URL` TLS-enabled and certificate-verified. For a Render container, provide the Supabase CA through `DATABASE_SSL_CA_BASE64`. Source retains an Aiven fallback certificate path for rollback/legacy setup. The local `.env.example` points to the Supabase CA path, and Render uses the Base64 CA variable. TLS verification must remain enabled.
 - Runtime role must be a restricted Supabase custom role. Backend production startup detects superuser, `CREATEDB`, and `CREATEROLE` privileges and disables Admin writes if any are present or role inspection fails.
 - `PG_POOL_MAX` currently defaults to 4 and accepts 1–10. **Proposed initial value: 3**, then validate with one Render instance and a Supabase pooler. This is an estimate for the spike, not a measured optimum.
 - Do not pass `AUTH_JWT_SECRET`, Cloudinary credentials, PostgreSQL connection strings or CA contents to the frontend or Docker build. Keep API origins and policy values server-side.
@@ -158,8 +158,8 @@ The Admin readiness client retries only the existing read-only readiness GET, up
 | `.dockerignore` | No change identified | Not needed | Check target build context contains lock/workspace files and no credentials |
 | `.github/workflows/ci.yml` and `.github/scripts/` | Add Render deployment job, exact SHA selection and verification | Required | Quality pass, exact commit, health check, no stale or duplicate deploy |
 | GitHub Actions secrets/variables | Add scoped Render API key and service ID | Required for API-driven deploy | Verify least-scope credential without logging it |
-| `backend/core/database/tls.ts`, `backend/.env.example` | Provider-neutral TLS diagnostics, Supabase CA path example and initial pool setting are prepared. The deployed Hostless/Aiven environment is unchanged. | Prepared locally | Test target CA and runtime role after a fresh Supabase project is confirmed |
-| Admin BFF route, readiness helper and Admin shell | Configurable normal/readiness timeouts, bounded health GET retries and cookie-preserving transient refresh failures | Prepared locally | Unit tests passed locally. Render cold-start and browser/auth acceptance remain pending |
-| `render.yaml` | Draft Blueprint for one Free Docker Web Service with secrets omitted and auto-deploy disabled | Remains a source draft, not synced | Existing service was created by the owner. Configure its missing environment through Dashboard after explicit authorization |
+| `backend/core/database/tls.ts`, `backend/.env.example` | Provider-neutral TLS diagnostics, Supabase CA path example and initial pool setting | Applied and runtime verified | Render connects with `pod_runtime`, strict CA/hostname verification and `PG_POOL_MAX=3`. Aiven remains unchanged for rollback. |
+| Admin BFF route, readiness helper and Admin shell | Configurable normal/readiness timeouts, bounded health GET retries and cookie-preserving transient refresh failures | Deployed and verified; run #46 confirms Worker source and active version | Earlier version's browser checks passed. Current-version browser checks remain open. Extended cold-start optimization is backlog. |
+| `render.yaml` | Draft Blueprint for one Free Docker Web Service with secrets omitted and auto-deploy disabled | Retained as a source draft, not synced | Render Dashboard configuration and deployment ID are the operational record. |
 
 Further detail is in [CI/CD plan](05-cicd-migration-plan.md), [cutover runbook](06-execution-and-cutover-runbook.md), and [final readiness](08-final-readiness-report.md).

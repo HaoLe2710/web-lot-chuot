@@ -1,8 +1,8 @@
 # Dev infrastructure implementation runbook
 
-**Updated:** 2026-12-18
-**Purpose:** Fresh Supabase setup and Dev-only Render/Admin acceptance.
-**Current status:** Supabase project `onthsnzokuzripifahpx` is verified at PostgreSQL 17.12 through the Singapore Session Pooler. Migrations `0000`–`0003`, Admin/RBAC bootstrap, targeted API-role revokes and restricted `pod_runtime` setup are complete. Local PostgreSQL integration tests passed. Render Free Docker is live in Singapore at Backend SHA `51e5b5af013c63b544d2eb3667c0c5ba2f5cc626`, connected through `pod_runtime`; liveness/readiness and scoped API checks passed. Auto-deploy is Off and Health Check Path is `/api/v1/health`. Admin Worker `web-lot-chuot-admin-dev` is live on Workers Free at `https://web-lot-chuot-admin-dev.lengochao123-27102004.workers.dev`, version `71a23685-cfe1-4c21-9ae6-7fb61147ad71`, deployment `120262c6-a90a-4070-9931-ab6c2b120a96`. The login hardening was manually deployed from the local working tree at feature-branch HEAD `bb186382fb910722c1480fc78cb97c8e770d07ba`, with no commit or push for this phase. Render `ADMIN_ORIGIN` is set to the exact Worker origin, and `CUSTOMER_ORIGIN` is unchanged. New-password login, browser session, CSRF, restricted-role denial, cookie checks, seven nav links, all 14 route responses and a 17-minute Render sleep recovery passed. The four observed HTTP 503 responses aligned with the two bounded readiness-recovery sequences. Resource-limit outcomes remain unverified because the Metrics dashboard had no Errors-by-outcome data. The pooler-to-PostgreSQL leg reports unencrypted and no project SSL setting was changed. Aiven was not accessed or changed.
+**Updated:** 2026-12-19
+**Purpose:** Operator record and rollback instructions for the completed Dev infrastructure migration.
+**Current status:** **DEV_READY_WITH_LIMITATIONS.** Supabase project `onthsnzokuzripifahpx` is PostgreSQL 17.12 through the Singapore Session Pooler. Migrations `0000`–`0003`, Admin/RBAC bootstrap, targeted API-role revokes and restricted `pod_runtime` are verified. Render deployment `dep-dcioe7qfngtc73eb8m40` serves source SHA `2a5c54bd5a928f7e0fa5969a4e34b0e454cc4ad0`; health/readiness passed, auto-deploy is Off and the Health Check Path is `/api/v1/health`. Admin Worker deployment/version `378a9527-ae01-42fc-9a38-feffaf72c354` / `6cd04059-7ddd-4bbc-83bc-ad6d8b8d0a86` serves the same SHA. Customer Worker deployment/version `2b0e3850-3382-47a6-be42-78fa6bc40ede` / `3d45f052-c34e-4e1e-bc90-87cc36983ee0` serves SHA `dbf2d5f93a44a339d0c5e0ef15bdfaef4b4d6032`. Runs #46 and #49 verified exact source and active Worker versions; #49 and direct read-only checks passed Customer/Render smoke. Feature-branch runs skip watermark persistence. Earlier Admin login/RBAC/browser/sleep acceptance used version `71a23685-cfe1-4c21-9ae6-7fb61147ad71` and is historical for that version. Current-version Admin browser acceptance and Cloudflare resource-limit telemetry remain unverified. The pooler-to-PostgreSQL leg was observed unencrypted; project SSL enforcement and Data API settings were not changed. Aiven, Hostless and Netlify remain intact.
 
 ## Safety boundary
 
@@ -10,7 +10,7 @@
 - Keep the existing Aiven instance, data and configuration intact. Do not reset, delete, overwrite or migrate from Aiven.
 - Supabase receives a fresh application schema from checked-in Drizzle migrations only. Do not copy rows, run `pg_dump`/`pg_restore`, use logical replication, or create a data reconciliation pipeline.
 - Do not use `drizzle-kit push`. Do not alter checked-in migrations `0000`–`0003` to make them look applied. Stop if a migration fails against the confirmed target version.
-- No Production work, payment integration, Customer migration, DNS or CI/CD change, paid service, merge to `dev`, or Aiven access is in scope. Render runtime configuration was authorized and applied by the owner. Do not change its credentials/origins, Supabase SSL enforcement, or Data API settings without separate approval.
+- The original Supabase/Render execution scope excluded Production, payment integration, Customer source changes, DNS, CI/CD and merge to `dev`. Later owner authorization covered the separate CI/CD migration and Customer Worker deployment. Do not change Render credentials/origins, Supabase SSL enforcement, or Data API settings without separate approval.
 - Use Supabase `postgres` only in a secure operator environment for setup/migrations/bootstrap/permission seed/role provisioning. Keep it out of Render. Render runtime uses only restricted `pod_runtime`.
 - Keep credentials out of command history, source, reports, terminal logs, browser screenshots and build output. Remove temporary environment values after operator commands.
 - Checkout and Order Cancellation policy remain fail-closed. Do not enable payment, COD, shipping/tax, reservation expiry, production or fulfillment.
@@ -157,11 +157,11 @@ Current Cloudflare guidance recommends vinext for Next.js Workers and describes 
 - Existing stateless access JWTs may remain valid for up to 15 minutes after password recovery. No global JWT secret rotation was performed.
 - The Admin login form declares `method="post" action="/login"`, renders controls disabled before hydration, and preserves the existing JSON BFF flow after hydration. Three local Playwright regressions passed with fake credentials for delayed JavaScript bundles, JavaScript disabled and Enter submission. Admin Vitest (39), Backend Vitest (103 across 18 files), lint, typecheck, Next.js build, vinext build and Wrangler dry-run passed locally. The generated Next route types were restored by running Next build after vinext before the final typecheck.
 - After approval, the login fix was deployed manually to Worker version `71a23685-cfe1-4c21-9ae6-7fb61147ad71` from the local working tree. No Git commit or push was made. New-password login, refresh/logout, session persistence, secure cookies, CSRF rejection, restricted-role denial, seven navigation links and all 14 route responses passed. The temporary restricted-role fixture was cleaned and verified absent.
-- A real 1,020-second idle period verified Render sleep recovery. Readiness returned 503 twice then 200, with Admin readiness restored in 30,397 ms. The session remained usable through refresh and logout. Initial readiness was 27,742 ms. Four warm Render readiness samples were 620, 118, 247 and 1,803 ms (median 434 ms). This did not test a recovery lasting beyond the 75-second readiness window. Cloudinary rendering and a separately forced API outage were not tested. Cloudflare's four HTTP 503 responses align with these two readiness sequences; the Dashboard showed 0.0% exception rate but had no outcome data for CPU/memory limits. Keep overall Admin readiness **NOT READY** until those limits can be independently checked.
+- A real 1,020-second idle period verified Render sleep recovery. Readiness returned 503 twice then 200, with Admin readiness restored in 30,397 ms. The session remained usable through refresh and logout. Initial readiness was 27,742 ms. Four warm Render readiness samples were 620, 118, 247 and 1,803 ms (median 434 ms). This did not test a recovery lasting beyond the 75-second readiness window. Cloudinary rendering and a separately forced API outage were not tested. Cloudflare's four HTTP 503 responses align with these two readiness sequences. The Dashboard showed 0.0% exception rate but had no outcome data for CPU/memory limits. This earlier Admin acceptance was limited by unavailable telemetry. The current overall Dev status is **DEV_READY_WITH_LIMITATIONS**, with cold-start optimization tracked as backlog.
 
-## Stage 7 — CI/CD migration and Customer Worker preparation
+## Stage 7 — CI/CD migration and Customer Worker deployment
 
-### Current source state — 2026-12-18
+### Implementation state at preparation time — 2026-12-18
 
 Feature commit `514775b801e66d61b1ea8ba91ed4a7691f776458` contains a single GitHub Actions controller for Render API, Admin Worker and Customer Worker deployments. Follow-up commits `4e24bf5ddc35ede1c18bf26b229df11fbc765a24` and `c939c94ad244c4f9b9b6a79175198602cbf49466` set a bounded Backend test worker count and trigger quality-only runs on feature pushes. Local policy/provider tests cover changed-path selection, manual deployment targets, missing credentials/configuration, stale branch SHA, provider errors and deployment polling timeouts. YAML parsing, root quality checks and both Worker dry-runs passed locally. GitHub Actions run #39 at `b647aa9` passed lint, typecheck, unit/policy tests and standard builds, then stopped at the Cloudflare build-variable check because at least one public Customer variable was absent or mismatched. Render/Admin/Customer deployment jobs were skipped. Feature branch pushes do not deploy; provider jobs only run for `dev` pushes or explicit manual dispatch.
 
@@ -169,13 +169,15 @@ The workflow uses provider-specific watermarks `render.backend.sha`, `cloudflare
 
 ### Customer source and compatibility
 
-The active handoff branch `feature/customer-deskmat-redesign` at `b2a8f6d` is already ancestral to the current feature branch. No conflicting Customer UI/business-source changes were found. Customer source reads `NEXT_PUBLIC_API_BASE_URL` in `frontend/customer/src/lib/catalog.ts`; product metadata reads `NEXT_PUBLIC_SITE_URL`. Use the Render origin `https://web-lot-chuot-api-dev.onrender.com` as the first variable. The expected Worker origin is `https://web-lot-chuot-customer-dev.lengochao123-27102004.workers.dev`, pending confirmation from Wrangler.
+The active handoff branch `feature/customer-deskmat-redesign` at `b2a8f6d` was ancestral to the feature branch at preparation time. No conflicting Customer UI/business-source changes were found. Customer source reads `NEXT_PUBLIC_API_BASE_URL` in `frontend/customer/src/lib/catalog.ts`; product metadata reads `NEXT_PUBLIC_SITE_URL`. The API origin is `https://web-lot-chuot-api-dev.onrender.com`. The confirmed Customer Worker origin is `https://web-lot-chuot-customer-dev.lengochao123-27102004.workers.dev`.
 
 Vinext compatibility reported 13 supported, 2 partial and 0 unsupported APIs. The partial areas are Next Image optimization and `reactStrictMode` wrapping. Customer tests passed 13/13, lint/typecheck, standard Next build, Vinext build and Wrangler dry-run passed locally. The dry-run was about 2.16 MiB total / 610 KiB gzip. This work only adds adapter/deployment configuration and dependencies. It does not change any Customer UI or business behavior. The large customizer client chunk and Worker CPU/memory optimization are intentionally deferred.
 
 The current Customer cart uses localStorage preview records; no BFF, auth session, backend guest-cart cookie or real order/checkout flow is implemented. The checkout order-confirmation control remains disabled. Do not claim guest cookie/session or actual checkout acceptance from HTTP route checks.
 
-### Owner deployment steps for Customer
+### Historical Customer deployment checklist — completed 2026-12-19
+
+This checklist documents the initial owner-operated rollout. The Customer Worker now exists and its deployment and read-only HTTP smoke passed in run #49. Do not interpret the create-if-absent and pending-origin steps below as current state. Current deployment identities and acceptance limits are recorded in the final status section.
 
 1. In the verified Cloudflare account, confirm Workers Free is active and `web-lot-chuot-customer-dev` is absent. The target should have `workers.dev` enabled. Do not attach a domain, enable Git integration, change the paid plan or create a paid service.
 2. In a clean checkout of the approved feature-branch commit, set only the two public build origins in the local shell. Do not paste API/Render/Cloudflare credentials into chat or Git:
@@ -220,7 +222,7 @@ Under **Variables**, add:
 
 Add repository settings values through the GitHub UI or approved secure secret management. Do not put values into workflow YAML, source files, issue comments or chat. Keep `DATABASE_URL`, `AUTH_JWT_SECRET`, bootstrap/recovery passwords and database CA out of Actions because deploy jobs do not need them.
 
-After the Customer Worker and Render origin are verified, a controlled `workflow_dispatch` may be run on the feature branch using `customer`, `admin`, `backend-admin`, `backend`, `all` or `both`. Cloudflare `customer` dispatch is manual and can deploy while the automatic `dev` push gate remains false. Do not use `all` until the selected Render source is approved. The actual provider workflow should be considered unverified until the Actions run reports the exact SHA, provider IDs, health/readiness and successful Customer smoke.
+The controlled workflow was exercised with manual dispatch. Run #46 verified Render/Admin and run #49 verified Customer at exact SHA with provider IDs, active versions, health/readiness and successful Customer smoke. Feature-branch dispatches do not persist deployment watermarks. The documented choices remain `customer`, `admin`, `backend-admin`, `backend`, `all` or `both`. Automatic Customer deployment remains disabled in the verified configuration.
 
 ### Rollback
 
@@ -228,8 +230,14 @@ Keep Hostless and Netlify services, environment settings and their prior workflo
 
 ## Provider status and rollback
 
-A successful schema creation or Render deployment is reported only with its dated project/service and runtime evidence. No target is `DEPLOYED` from this runbook alone.
+Use the dated evidence below and the linked readiness report for actual provider state. This runbook is operational guidance and is not itself deployment evidence.
 
 A failed fresh database initialization leaves Aiven untouched. Before Supabase accepts new writes, application routing may return to the existing provider path if that route is still verified. After Supabase accepts new Dev writes, switching back to Aiven loses those new records unless the owner treats them as disposable or separately exports/recreates them. This decision concerns only data created after the fresh Supabase setup. Old Aiven data is never copied into or erased by this plan.
 
-Keep current Hostless/Netlify/Aiven resources during target acceptance. Provider retirement, DNS changes, secret rotation and CI/CD cutover require separate approval and evidence.
+Hostless, Netlify and Aiven remain available for rollback. Provider retirement, DNS changes and secret rotation require separate approval and evidence.
+
+## Final migration status — 2026-12-19
+
+The infrastructure migration and controlled provider workflow are operational for Dev. Run #46 deployed and verified Render and Admin. Run #49 deployed and verified Customer and passed the corrected Customer smoke. The smoke verified Render health/readiness, 14 listed Customer routes, initial preview-only checkout protection and hero image delivery. A separate direct run produced the same result. Customer product detail lacked a linked catalog fixture. Exact-origin CORS was verified for both Worker origins and an untrusted origin. Checkout and order cancellation remain fail-closed.
+
+This is bounded infrastructure and HTTP acceptance. It is not full Customer business acceptance. Customer authentication, durable guest-cart/session, product-detail data and real order/payment flows remain incomplete. Admin browser acceptance has not been repeated against its current Worker version. Extended cold-start and sleep-recovery optimization is backlog, not a Dev readiness blocker. Watermarks are not persisted by feature-branch manual runs. Keep Aiven, Hostless and Netlify available for rollback. No `dev` merge or legacy service retirement occurred.

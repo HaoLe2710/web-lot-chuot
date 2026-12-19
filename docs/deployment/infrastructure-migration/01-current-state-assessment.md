@@ -1,10 +1,12 @@
-# Infrastructure migration assessment — current state
+# Infrastructure migration assessment — initial current-state snapshot
 
 **Review date:** 2026-12-17
 **Repository:** `HaoLe2710/web-lot-chuot`
 **Assessment snapshot:** branch `feature/cart-checkout-order-management`, HEAD `44d4e5de510cc1aecf11934a36095306b929dd53`
 **Remote snapshot:** local `origin/dev` ref matched that SHA when recorded on 2026-12-17.
 **Result at snapshot time:** evidence inventory only. No migration, cloud resource, secret, deployment, application source or Customer file was changed during that assessment.
+
+The findings in the initial inventory below describe the 2026-12-17 snapshot. Current Dev deployment status is **DEV_READY_WITH_LIMITATIONS** and is recorded in the dated final status below and the [final readiness report](08-final-readiness-report.md).
 
 ## Evidence labels
 
@@ -106,18 +108,18 @@ As a result, record the following as **NOT VERIFIED** until a separately authori
 
 The latest recorded Aiven major version in historical setup evidence is PostgreSQL 18.7. The Supabase upgrade documentation reviewed on 2026-12-17 centers its current managed upgrade guidance on PostgreSQL 15 and 17, creating a possible major-version downgrade. Confirm the actual target project's version in its dashboard before selecting a restore path. Treat PostgreSQL version and data footprint as cutover gates.
 
-## Confirmed target direction
+## Target direction and completed Dev state — reviewed 2026-12-19
 
 | Concern | Current | Owner-confirmed Dev target | Status |
 |---|---|---|---|
-| API | Hostless | Render Free Web Service, Docker | **CONFIRMED DECISION**, feature-branch configuration published; service pending Dashboard checks |
-| PostgreSQL | Aiven Dev | Supabase Free PostgreSQL, Singapore if account and plan offer it | **CONFIRMED DECISION**, fresh schema and runtime role initialized; Aiven route unchanged |
-| Admin | Netlify | Cloudflare Workers | **CONFIRMED DECISION**, adapter and runtime fit need a spike |
-| Customer | Netlify | Cloudflare Workers | **CONFIRMED DECISION**, owner handoff and compatibility test required |
+| API | Render Free Web Service, Docker, Singapore | Render Free Web Service, Docker, Singapore | **DEPLOYED AND VERIFIED**, deployment `dep-dcioe7qfngtc73eb8m40`, source SHA `2a5c54bd5a928f7e0fa5969a4e34b0e454cc4ad0`; health/readiness passed |
+| PostgreSQL | Supabase Free PostgreSQL, project `onthsnzokuzripifahpx`, Singapore | Supabase Free PostgreSQL, Singapore | **INITIALIZED AND VERIFIED**, PostgreSQL 17.12, migrations `0000`–`0003`, Admin/RBAC seed and restricted `pod_runtime`; Aiven unchanged |
+| Admin | Cloudflare Workers Free | Cloudflare Workers Free | **DEPLOYED**, deployment/version `378a9527-ae01-42fc-9a38-feffaf72c354` / `6cd04059-7ddd-4bbc-83bc-ad6d8b8d0a86`, source SHA `2a5c54bd5a928f7e0fa5969a4e34b0e454cc4ad0` |
+| Customer | Cloudflare Workers Free | Cloudflare Workers Free | **DEPLOYED; HTTP SMOKE PASSED**, deployment/version `2b0e3850-3382-47a6-be42-78fa6bc40ede` / `3d45f052-c34e-4e1e-bc90-87cc36983ee0`, source SHA `dbf2d5f93a44a339d0c5e0ef15bdfaef4b4d6032`; business integration incomplete |
 | Media | Cloudinary | Cloudinary | Continues unchanged |
-| CI/CD | GitHub Actions | GitHub Actions, target/deploy steps to be redesigned | Continues, implementation pending |
+| CI/CD | GitHub Actions | GitHub Actions controlling Render and separate Workers | **PROVIDER WORKFLOW VERIFIED**, run #46 verified Render/Admin; run #49 verified Customer/smoke. Feature-branch runs skip watermark persistence. |
 
-The Dev target is only partly implemented. Supabase schema and runtime setup are verified in the later execution updates. Render and Cloudflare services have not been deployed. The $0/month goal is conditional on provider plan eligibility, actual quotas, and no paid overage. It is a Dev-only operating choice, not a Production SLA.
+Dev infrastructure deployment is complete with limitations. Exact deployment identities and tested scope are recorded in the [final readiness report](08-final-readiness-report.md). The $0/month goal is conditional on provider plan eligibility, actual quotas and no paid overage. It is a Dev-only operating choice, not a Production SLA.
 
 ## Read-only test boundary
 
@@ -127,13 +129,13 @@ Related assessment: [final readiness report](08-final-readiness-report.md), [arc
 
 ## Owner update — 2026-12-18
 
-The evidence and provider observations above describe the 2026-12-17 assessment snapshot. The project owner has since confirmed fresh Supabase initialization with no Aiven data transfer. The previous Aiven DBX DNS failure and unknown Aiven `0003` state remain historical evidence but are not blockers for the fresh target. Aiven remains unchanged.
+The initial evidence and provider observations describe the 2026-12-17 assessment snapshot. The project owner later confirmed fresh Supabase initialization with no Aiven data transfer. The previous Aiven DBX DNS failure and unknown Aiven `0003` state remain historical evidence but are not blockers for the fresh target. Aiven remains unchanged.
 
 Local source preparation now adds the Admin BFF readiness endpoint, bounded read-only reconnect flow, independent configurable timeouts, and cookie-preserving transient refresh errors. Backend TLS diagnostics are provider-neutral and the initial `PG_POOL_MAX` example is 3. These changes have not been deployed. The current Supabase project/version, Render service, Admin Worker, CI/CD changes and Customer migration remain unverified or unimplemented. See the updated [fresh Supabase assessment](03-supabase-migration-assessment.md), [runbook](06-execution-and-cutover-runbook.md), and [final readiness report](08-final-readiness-report.md).
 
 ## Execution update — 2026-12-18
 
-The later initialization confirmed Supabase project `onthsnzokuzripifahpx` at PostgreSQL 17.12 through the Singapore Session Pooler. Migrations `0000`–`0003`, Admin/RBAC bootstrap and `pod_runtime` provisioning are verified. The API-role table grants were removed, and four migration constraints were validated without editing the migration. Runtime checks and 7 PostgreSQL business integration tests passed. The client-to-pooler TLS connection is strictly verified. `pg_stat_ssl` reports the pooler-to-PostgreSQL leg as unencrypted, and no cloud setting was changed. Aiven remains untouched. Render deployment, provider cutover, Customer and CI/CD work remain pending. Detailed evidence is recorded in the [Supabase assessment](03-supabase-migration-assessment.md), [execution runbook](06-execution-and-cutover-runbook.md), and [readiness report](08-final-readiness-report.md).
+The later initialization confirmed Supabase project `onthsnzokuzripifahpx` at PostgreSQL 17.12 through the Singapore Session Pooler. Migrations `0000`–`0003`, Admin/RBAC bootstrap and `pod_runtime` provisioning are verified. The API-role table grants were removed, and four migration constraints were validated without editing the migration. Runtime checks and 7 PostgreSQL business integration tests passed. The client-to-pooler TLS connection is strictly verified. `pg_stat_ssl` reports the pooler-to-PostgreSQL leg as unencrypted, and no cloud setting was changed. Aiven remains untouched. Render deployment, provider cutover, Customer and CI/CD were pending at the time of this dated update and are superseded by the final status below.
 
 The reviewed Backend and Admin changes, Render Docker configuration and project knowledge were published to `origin/feature/cart-checkout-order-management` in the prior Render phase. `origin/dev` remained at the assessment base then. Later owner-confirmed updates established the Render service and Admin Worker recorded below; the earlier lack of Dashboard evidence remains historical.
 
@@ -150,3 +152,9 @@ After owner deployment and live smoke checks, update only Render `CUSTOMER_ORIGI
 The earlier statements that Customer deployment and Actions provider verification were pending are superseded by this follow-up. GitHub Actions run #43 on source SHA `d8e42a46357e580e65806425d1aa688b41108041` successfully ran both Wrangler upload commands, then timed out in the old verifier. Cloudflare REST deployment annotations use `annotations["workers/message"]`, while the verifier and its fixture used `workers_message`.
 
 Read-only REST verification confirmed the active first deployment entry for each Worker, each with a single version at 100%. Customer is deployment `5e2fde21-412f-4a14-a7fa-0efe1eedc091`, version `e70dc10d-3885-41a6-a17c-902067e9795d`; Admin is deployment `b68620a3-2703-4818-a65e-a298b594baef`, version `4543c4ba-b8e6-42d7-849a-7845f764ec09`. Both deployment and version messages and the actual version `SOURCE_COMMIT_SHA` plain-text binding equal the run SHA. The corrected verifier uses the REST key, checks only the active entry and its exact version metadata, and has regression tests for wrong SHA, historical fallback, stale creation time, missing annotations and partial traffic. Policy/provider tests passed 36/36, and a read-only live run of the corrected verifier passed against both Workers. GitHub Actions run #44 passed the feature-push quality workflow on the verifier-fix commit; it did not deploy. Run #43 skipped the Cloudflare smoke and watermark-save steps. No cloud settings were changed, and no browser/runtime acceptance is inferred here.
+
+## Final migration status — 2026-12-19
+
+The current status is **DEV_READY_WITH_LIMITATIONS**. Run #46 verified Render deployment `dep-dcioe7qfngtc73eb8m40` and Admin deployment/version `378a9527-ae01-42fc-9a38-feffaf72c354` / `6cd04059-7ddd-4bbc-83bc-ad6d8b8d0a86` at source SHA `2a5c54bd5a928f7e0fa5969a4e34b0e454cc4ad0`. Run #46 passed quality, Render and Admin jobs but failed overall at the then-current Customer checkout smoke assertion. Run #49 passed overall and verified Customer deployment/version `2b0e3850-3382-47a6-be42-78fa6bc40ede` / `3d45f052-c34e-4e1e-bc90-87cc36983ee0` at source SHA `dbf2d5f93a44a339d0c5e0ef15bdfaef4b4d6032`, active at 100% traffic with matching source binding.
+
+The direct read-only smoke on 2026-12-19 passed Render health/readiness, all 14 listed Customer routes, preview-only checkout safety and hero image delivery. A product-detail page could not use live data because no linked catalog fixture is available. Exact-origin CORS was verified for Admin and Customer, while an untrusted origin received no allow-origin header. These results establish infrastructure, deployment metadata and HTTP checks. They do not establish full Customer commerce acceptance. Customer auth, durable guest cart, real order/payment flow and product detail data remain incomplete. Checkout/cancellation remain fail-closed. Current-version Admin browser tests and independent resource-limit telemetry remain open. Cold-start optimization is backlog, not a blocker. Feature-branch dispatches skip watermark persistence. No `dev` merge or legacy service retirement occurred; Aiven, Hostless and Netlify remain for rollback.

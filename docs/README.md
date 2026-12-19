@@ -8,7 +8,7 @@ This index points to the canonical knowledge files. AGENTS files own instruction
 - [Backend engineering standard](../backend/AGENTS.md)
 - [Frontend design and engineering standard](../frontend/AGENTS.md)
 - [Admin scoped guidance](../frontend/admin/AGENTS.md)
-- Customer guidance is in `frontend/customer/AGENTS.md`. Infrastructure additions for that owner are proposed in the [knowledge-refresh report](deployment/infrastructure-migration/07-project-knowledge-refresh.md), because Customer files are outside this task's edit scope.
+- Customer guidance is in `frontend/customer/AGENTS.md`. Dev Worker hosting is deployed and documented in [project status](PROJECT_STATUS.md) and the [readiness report](deployment/infrastructure-migration/08-final-readiness-report.md). Customer business-source changes remain under the Customer owner's scope.
 - [Architecture](ARCHITECTURE.md)
 - [Project status](PROJECT_STATUS.md)
 - [Roadmap](ROADMAP.md)

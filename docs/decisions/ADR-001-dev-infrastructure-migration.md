@@ -1,13 +1,13 @@
 # ADR-001 — Dev infrastructure migration target
 
-- **Status:** Accepted for Dev provider direction, amended 2026-12-18 for fresh Supabase initialization and bounded cold-start recovery.
-- **Decision date:** 2026-12-17, updated 2026-12-18
+- **Status:** Accepted for Dev provider direction. Current deployment and acceptance status is `DEV_READY_WITH_LIMITATIONS` as of 2026-12-19.
+- **Decision date:** 2026-12-17, updated 2026-12-19
 - **Scope:** Development environment only.
 - **Evidence baseline:** `44d4e5de510cc1aecf11934a36095306b929dd53`
 
 ## Context
 
-The current Dev platform uses Hostless for the Fastify API, Aiven PostgreSQL, Netlify for Admin and Customer, Cloudinary for media, and GitHub Actions for quality/deploy workflow. The owner approved a new Dev direction that prioritizes free-tier cost and a small development group. The current repository has a Dockerized pnpm monorepo Backend and Next.js apps. On 2026-12-18 the owner confirmed that the Supabase target will be initialized fresh and does not need Aiven Dev data.
+At the start of the assessment, the Dev platform used Hostless for the Fastify API, Aiven PostgreSQL, Netlify for Admin and Customer, Cloudinary for media, and GitHub Actions for quality/deploy workflow. The owner approved a new Dev direction that prioritizes free-tier cost and a small development group. The current repository has a Dockerized pnpm monorepo Backend and Next.js apps. On 2026-12-18 the owner confirmed that the Supabase target would be initialized fresh without Aiven Dev data.
 
 The assessment and dated evidence are in [current-state assessment](../deployment/infrastructure-migration/01-current-state-assessment.md), [Render report](../deployment/infrastructure-migration/02-render-compatibility.md), [Supabase report](../deployment/infrastructure-migration/03-supabase-migration-assessment.md), and [Cloudflare report](../deployment/infrastructure-migration/04-cloudflare-compatibility.md).
 
@@ -32,13 +32,13 @@ For Dev, the confirmed provider direction is:
 
 | Concern | Decision |
 |---|---|
-| API hosting | Render Free Web Service using existing Docker source as the preferred implementation path, subject to Free plan and Singapore region eligibility. |
-| Database hosting | Supabase Free PostgreSQL, Singapore if available to the account. Supabase is PostgreSQL hosting for the existing Fastify API. |
-| Admin and Customer hosting | Separate Cloudflare Workers using vinext and Wrangler. Admin is deployed. Customer adapter/config preparation is locally verified and Customer Worker deployment is owner-operated and pending. |
+| API hosting | Render Free Web Service using the existing Docker source, verified in Singapore with auto-deploy Off. Current deployment identity is recorded in the 2026-12-19 amendment. |
+| Database hosting | Supabase Free PostgreSQL 17.12 in Singapore through the Session Pooler. The fresh project is initialized from the checked-in migrations and serves the existing Fastify API. |
+| Admin and Customer hosting | Separate Cloudflare Workers Free services using vinext and Wrangler. Both Dev Workers are deployed and recorded in the 2026-12-19 amendment. Customer commerce integration remains incomplete. |
 | Media | Keep Cloudinary. |
-| CI/CD | Keep GitHub Actions as the single deployment controller. Feature-branch source implements Render API and separate Wrangler jobs with exact-SHA, policy, readiness and rollback-watermark gates. Provider activation awaits repository Actions configuration and live run evidence. |
+| CI/CD | Keep GitHub Actions as the single deployment controller. Run #46 verified Render and Admin; run #49 verified Customer and passed smoke. Exact-SHA, policy, readiness, stale-commit and provider-specific watermark gates remain in use. Feature-branch dispatches skip watermark persistence. |
 | Application architecture | Keep Next.js, React, TypeScript, pnpm, Fastify, Node.js, Drizzle, `pg`, PostgreSQL, custom JWT/RBAC, OpenAPI and `pg-boss` foundation. |
-| Supabase initialization | Create a new empty Dev project and apply checked-in Drizzle migrations `0000`–`0003` unchanged. Do not copy Aiven data or reset Aiven. Do not use `drizzle-kit push`. |
+| Supabase initialization | The fresh Dev project has applied checked-in Drizzle migrations `0000`–`0003` unchanged. Do not copy Aiven data or reset Aiven. Do not use `drizzle-kit push`. |
 | Dev database logins | Use Supabase `postgres` for controlled operator setup/migrations/bootstrap/permission seed/role provisioning. Use restricted `pod_runtime` for Render. Do not add `pod_migrator` or `pod_queue` for this phase. |
 | Database access | Keep Supabase as PostgreSQL hosting only. Use the Shared Session Pooler on port 5432 when Render IPv6 is unverified, strict TLS, `PG_POOL_MAX=3` as the initial Dev setting, and disable Data API if unused. |
 | Render Free sleep | Accept idle sleep for Dev. Use bounded on-demand Admin readiness checks and retry only a read-only health GET. Do not automatically retry side-effect mutations. |
@@ -51,7 +51,7 @@ This ADR does not approve paid upgrades, custom-domain/DNS changes, production a
 - Follows the owner's explicit Dev provider decision.
 - Retains existing Backend and Frontend frameworks and data boundaries.
 - Existing Backend Dockerfile preserves root pnpm workspace context and Node 22 runtime, which makes Docker a small initial Render implementation path.
-- Supabase's ordinary PostgreSQL supports the existing `pg` and Drizzle boundary in principle. Exact target version, checked-in migration compatibility and account limits still need evidence. Aiven data migration is explicitly out of scope.
+- Supabase PostgreSQL 17.12 supports the existing `pg` and Drizzle boundary. The checked-in migrations and schema were verified on the fresh target. Free-tier quotas and uptime are not a Production SLA. Aiven data migration is explicitly out of scope.
 - Existing GitHub Actions contains exact-SHA, stale-commit, quality, concurrency and provider verification patterns to carry into new target jobs.
 - Keeping Cloudinary avoids introducing a second media storage boundary during this migration.
 
@@ -66,28 +66,28 @@ This ADR does not approve paid upgrades, custom-domain/DNS changes, production a
 
 ### Costs and risks
 
-- Render Free can sleep after 15 idle minutes, takes about one minute to wake, and supplies 512 MB RAM/0.1 CPU. Admin now has a configurable normal request timeout, a separate readiness timeout and bounded GET-only reconnect attempts. User experience still needs local and target acceptance.
+- Render Free can sleep after inactivity. The Dashboard showed 512 MB RAM and 0.15 CPU for the deployed Dev service, while application utilization metrics are unavailable on Free. Admin has configurable request/readiness timeouts and bounded GET-only reconnect attempts. Current-version browser acceptance remains open, and extended cold-start optimization is backlog.
 - Supabase Free is limited to 500 MB database size, shared compute, no automatic backups, and may pause after a week of inactivity. A manual offsite backup/restore process is required.
-- Aiven historical evidence identifies PostgreSQL 18.7, but the target will be empty. Supabase exact version and compatibility of the checked-in migrations remain unverified until a target project exists.
+- The old Aiven instance and its data remain separate from the fresh Supabase target. Supabase PostgreSQL 17.12 and all four migration results were verified. Aiven's current live version and ledger remain unverified and do not block Dev readiness.
 - Runtime and migration commands share `DATABASE_URL` in current Backend config. Use `postgres` only in the controlled operator process and `pod_runtime` in Render. Preserve the existing database role safety guard.
-- Cloudflare Workers Free has 10 ms CPU/request and a 100,000 request/day limit. vinext is beta. Dynamic SSR, cookies, API proxy, image behavior, Next version and Customer 3D modules need a project-specific spike.
+- Cloudflare Workers Free has provider-enforced CPU, memory and request quotas. Both vinext Worker builds are deployed. Customer's bounded HTTP smoke passed, with partial compatibility for image optimization and `reactStrictMode`; full browser/commerce acceptance and resource-limit outcome telemetry remain open.
 - Supabase Free has no automatic backups. New Dev writes made after initialization may be lost if the API later switches back to the untouched Aiven instance. Agree whether those new Dev records are disposable before cutover.
 
 ## Constraints and open technical decisions
 
-- Confirm the exact Supabase PostgreSQL version and run all checked-in Drizzle migrations on a fresh target before using it. No source version/ledger inspection or Aiven data export is required for this initialization.
+- The current target's PostgreSQL 17.12 and all checked-in Drizzle migrations are verified. For any future fresh target, confirm the exact version and run the migrations before use. No Aiven data export is required for Dev initialization.
 - Keep TLS certificate and hostname verification enabled. No `rejectUnauthorized=false` fallback.
 - Keep only two Dev database login roles. Use Supabase `postgres` in an operator process for migrations/bootstrap/seed/provisioning and `pod_runtime` for Render. No `pod_migrator` or `pod_queue` in this phase.
 - Keep database migration separate from application startup and CI deploy. Do not use `drizzle-kit push`, edit existing migrations or forge migration history.
-- Keep current Supabase Data API exposure disabled if unused. Do not add Supabase Auth, SDK, Storage or frontend database access.
+- Keep Supabase Data API exposure disabled if unused. Its current setting was not independently verified. Do not add Supabase Auth, SDK, Storage or frontend database access.
 - Keep checkout fail-closed and do not infer payment, fulfillment or reservation expiry during infrastructure migration.
 - Keep Customer UI/business source and `frontend/customer/AGENTS.md` under Customer owner control. Hosting config/dependency preparation is allowed when separately approved and must not change Customer behavior.
 - Do not add Cloudflare Images, Workers Paid, Render paid runtime, D1, R2, or a new media service without separate approval against the $0 goal.
 - Keep target adapter, service IDs, API hostnames, role names and secret values out of claims until actual implementation evidence exists.
 
-## Migration status
+## Interim migration status — 2026-12-18, superseded
 
-**DATABASE INITIALIZATION COMPLETE / PROVIDER CUTOVER PENDING.** The confirmed Supabase Dev project now has the checked-in schema, Admin/RBAC bootstrap and restricted `pod_runtime` role. Backend connectivity, readiness and PostgreSQL integration evidence are recorded in the linked execution documents. No Render or Cloudflare service was provisioned and no provider cutover occurred. Current Aiven, Hostless and Netlify configuration remains active. Do not promote a provider to `DEPLOYED` without provider deployment evidence.
+At this interim point, database initialization was complete but Render and Cloudflare provider cutover was pending. The final deployment state is recorded below.
 
 ## Rollback conditions
 
@@ -127,3 +127,11 @@ GitHub Actions run #39 on feature SHA `b647aa9` passed lint, typecheck, unit/pol
 ## Cloudflare verification amendment — 2026-12-18
 
 The later [run #43](https://github.com/HaoLe2710/web-lot-chuot/actions/runs/50359919981) ran the manual provider workflow at source SHA `d8e42a46357e580e65806425d1aa688b41108041`. Both Cloudflare uploads succeeded, while the old verifier timed out because the Cloudflare REST schema uses `annotations["workers/message"]`. The active Admin deployment `b68620a3-2703-4818-a65e-a298b594baef` / version `4543c4ba-b8e6-42d7-849a-7845f764ec09` and Customer deployment `5e2fde21-412f-4a14-a7fa-0efe1eedc091` / version `e70dc10d-3885-41a6-a17c-902067e9795d` were confirmed via read-only REST calls at 100% traffic. Each deployment annotation, version annotation and `SOURCE_COMMIT_SHA` binding matched the source SHA. The verifier now selects only the API's active first entry and validates that exact version's metadata. Its policy/provider suite passed 36/36 tests and the corrected verifier passed live read-only checks. Run #43 did not save Cloudflare watermarks or run browser smoke tests. GitHub Actions run #44 passed quality-only checks on the verifier-fix commit, but did not rerun provider deployment. App acceptance remains incomplete and Customer auto-deploy stays disabled. No cloud settings were changed and no merge to `dev` occurred.
+
+## Final deployment amendment — 2026-12-19
+
+Current Dev status is **DEV_READY_WITH_LIMITATIONS**. Run [#46](https://github.com/HaoLe2710/web-lot-chuot/actions/runs/50369530719) was dispatched on SHA `2a5c54bd5a928f7e0fa5969a4e34b0e454cc4ad0`. Its quality job passed. Render deployment `dep-dcioe7qfngtc73eb8m40` and Admin deployment/version `378a9527-ae01-42fc-9a38-feffaf72c354` / `6cd04059-7ddd-4bbc-83bc-ad6d8b8d0a86` were verified on that SHA. Render health/readiness and Admin active-version/source-binding verification passed. The overall run failed in the then-current Customer smoke step, which expected a post-submit notice on the initial checkout response.
+
+Run [#49](https://github.com/HaoLe2710/web-lot-chuot/actions/runs/50439347246) passed overall on feature SHA `dbf2d5f93a44a339d0c5e0ef15bdfaef4b4d6032`. It verified Customer deployment/version `2b0e3850-3382-47a6-be42-78fa6bc40ede` / `3d45f052-c34e-4e1e-bc90-87cc36983ee0`, a single active version at 100% traffic and matching `SOURCE_COMMIT_SHA`. The corrected smoke passed Render health/readiness and Customer route/checkout checks. Direct read-only smoke on 2026-12-19 passed health/readiness, all 14 listed Customer routes and hero-image content type. Product detail was unavailable because the public catalog has no linked product fixture. Exact-origin CORS checks passed for Admin and Customer; an untrusted origin received no allow-origin header.
+
+These checks establish Dev infrastructure deployment and bounded API/HTTP behavior. They do not establish full Customer business readiness. Customer auth, durable guest-cart session, order creation, payment and live checkout remain incomplete; checkout and cancellation stay fail-closed. Current-version Admin browser acceptance and independently verifiable Worker resource-limit outcomes remain open. Supabase Data API and project SSL enforcement settings remain unverified and unchanged; application-to-pooler TLS/hostname verification passes, and the pooler-to-database leg was observed unencrypted. Extended cold-start optimization is backlog, not a blocker. Feature-branch dispatches skip deployment-watermark persistence. Hostless, Netlify and Aiven remain intact, no `dev` merge has occurred, and this Dev decision grants no Production readiness.
