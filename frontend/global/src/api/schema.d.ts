@@ -12937,13 +12937,10 @@ export interface operations {
                                 lineTotal: string;
                             }[];
                             payments: {
-                                id: string;
                                 method: string;
-                                provider: string | null;
                                 status: string;
                                 amount: string;
                                 currency: string;
-                                transactionReference: string | null;
                                 /** Format: date-time */
                                 paidAt: string | null;
                             }[];
@@ -15731,13 +15728,10 @@ export interface operations {
                                 } | null;
                             }[];
                             payments: {
-                                id: string;
                                 method: string;
-                                provider: string | null;
                                 status: string;
                                 amount: string;
                                 currency: string;
-                                transactionReference: string | null;
                                 /** Format: date-time */
                                 paidAt: string | null;
                             }[];

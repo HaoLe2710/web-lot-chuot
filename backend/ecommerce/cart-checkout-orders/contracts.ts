@@ -107,6 +107,11 @@ export const CheckoutResultSchema = Type.Object({
 }, { additionalProperties: false });
 
 const PaymentSummarySchema = Type.Object({
+  method: Type.String(), status: Type.String(), amount: Type.String(), currency: Type.String(),
+  paidAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
+}, { additionalProperties: false });
+
+const PaymentAttemptSchema = Type.Object({
   id: Type.String(), method: Type.String(), provider: Type.Union([Type.String(), Type.Null()]), status: Type.String(),
   amount: Type.String(), currency: Type.String(), transactionReference: Type.Union([Type.String(), Type.Null()]),
   paidAt: Type.Union([Type.String({ format: 'date-time' }), Type.Null()]),
@@ -216,7 +221,7 @@ export const MockShipmentEventSchema = Type.Object({
   }],
 });
 
-export const PaymentsEnvelopeSchema = Type.Object({ data: Type.Array(PaymentSummarySchema) }, { additionalProperties: false });
+export const PaymentsEnvelopeSchema = Type.Object({ data: Type.Array(PaymentAttemptSchema) }, { additionalProperties: false });
 
 export const PaymentEventEnvelopeSchema = Type.Object({
   data: Type.Array(Type.Object({

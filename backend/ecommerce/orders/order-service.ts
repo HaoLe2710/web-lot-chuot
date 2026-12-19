@@ -101,15 +101,12 @@ function customerSnapshot(snapshot: JsonObject): JsonObject {
   };
 }
 
-function paymentSummary(payment: { id: string; method: string; provider: string | null; providerReference: string | null; status: string; amount: string; currency: string; paidAt: Date | null }) {
+function paymentSummary(payment: { method: string; status: string; amount: string; currency: string; paidAt: Date | null }) {
   return {
-    id: payment.id,
     method: payment.method,
-    provider: payment.provider,
     status: payment.status,
     amount: payment.amount,
     currency: payment.currency.trim(),
-    transactionReference: payment.providerReference,
     paidAt: payment.paidAt?.toISOString() ?? null,
   };
 }

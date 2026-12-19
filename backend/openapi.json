@@ -37433,25 +37433,15 @@
                             "additionalProperties": false,
                             "type": "object",
                             "required": [
-                              "id",
                               "method",
-                              "provider",
                               "status",
                               "amount",
                               "currency",
-                              "transactionReference",
                               "paidAt"
                             ],
                             "properties": {
-                              "id": {
-                                "type": "string"
-                              },
                               "method": {
                                 "type": "string"
-                              },
-                              "provider": {
-                                "type": "string",
-                                "nullable": true
                               },
                               "status": {
                                 "type": "string"
@@ -37461,10 +37451,6 @@
                               },
                               "currency": {
                                 "type": "string"
-                              },
-                              "transactionReference": {
-                                "type": "string",
-                                "nullable": true
                               },
                               "paidAt": {
                                 "format": "date-time",
@@ -45157,25 +45143,15 @@
                             "additionalProperties": false,
                             "type": "object",
                             "required": [
-                              "id",
                               "method",
-                              "provider",
                               "status",
                               "amount",
                               "currency",
-                              "transactionReference",
                               "paidAt"
                             ],
                             "properties": {
-                              "id": {
-                                "type": "string"
-                              },
                               "method": {
                                 "type": "string"
-                              },
-                              "provider": {
-                                "type": "string",
-                                "nullable": true
                               },
                               "status": {
                                 "type": "string"
@@ -45185,10 +45161,6 @@
                               },
                               "currency": {
                                 "type": "string"
-                              },
-                              "transactionReference": {
-                                "type": "string",
-                                "nullable": true
                               },
                               "paidAt": {
                                 "format": "date-time",
