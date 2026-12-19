@@ -8,6 +8,10 @@ export const runtime = 'nodejs';
 const ACCESS_COOKIE = 'pod_admin_access';
 const REFRESH_COOKIE = 'pod_admin_refresh';
 const COOKIE_PATH = '/api/v1/admin';
+const DEFAULT_UPSTREAM_TIMEOUT_MS = 10_000;
+const DEFAULT_READINESS_TIMEOUT_MS = 10_000;
+const MAX_UPSTREAM_TIMEOUT_MS = 30_000;
+const MAX_READINESS_TIMEOUT_MS = 75_000;
 const loginBodySchema = z.object({ email: z.string().email().max(320), password: z.string().min(1).max(128) }).strict();
 const tokenResultSchema = z.object({
   data: z.object({
@@ -30,6 +34,13 @@ interface TokenResult {
   refreshExpiresIn: number;
   user: { id: string; email: string; displayName: string | null };
 }
+
+type RefreshResult =
+  | { kind: 'success'; tokens: TokenResult }
+  | { kind: 'unauthorized' }
+  | { kind: 'unavailable' }
+  | { kind: 'invalid-response' }
+  | { kind: 'upstream-error'; response: Response };
 
 function problem(request: NextRequest, status: number, code: string, title: string, detail: string): NextResponse {
   return NextResponse.json({
@@ -118,13 +129,26 @@ async function parseBody(request: NextRequest): Promise<unknown | null> {
   }
 }
 
-async function upstreamFetch(path: string, init: RequestInit): Promise<Response> {
+function configuredTimeout(name: string, fallback: number, maximum: number): number {
+  const value = process.env[name]?.trim();
+  if (!value || !/^\d+$/.test(value)) return fallback;
+  const timeout = Number(value);
+  return Number.isSafeInteger(timeout) && timeout >= 1_000 && timeout <= maximum
+    ? timeout
+    : fallback;
+}
+
+async function upstreamFetch(
+  path: string,
+  init: RequestInit,
+  timeoutMs = configuredTimeout('ADMIN_BFF_UPSTREAM_TIMEOUT_MS', DEFAULT_UPSTREAM_TIMEOUT_MS, MAX_UPSTREAM_TIMEOUT_MS),
+): Promise<Response> {
   const origin = apiOrigin();
   if (!origin) throw new Error('API endpoint is not configured.');
   return fetch(new URL(`/api/v1/${path}`, origin), {
     ...init,
     cache: 'no-store',
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
 }
 
@@ -133,17 +157,25 @@ function tokenResult(value: unknown): TokenResult | null {
   return parsed.success ? parsed.data.data : null;
 }
 
-async function rotateRefreshToken(refreshToken: string): Promise<TokenResult | null> {
+async function rotateRefreshToken(refreshToken: string): Promise<RefreshResult> {
   try {
     const response = await upstreamFetch('admin/auth/refresh', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ refreshToken }),
     });
-    if (!response.ok) return null;
-    return tokenResult(await response.json());
+    if (response.status === 401) return { kind: 'unauthorized' };
+    if (!response.ok) return { kind: 'upstream-error', response };
+    let value: unknown;
+    try {
+      value = await response.json();
+    } catch {
+      return { kind: 'invalid-response' };
+    }
+    const tokens = tokenResult(value);
+    return tokens ? { kind: 'success', tokens } : { kind: 'invalid-response' };
   } catch {
-    return null;
+    return { kind: 'unavailable' };
   }
 }
 
@@ -176,22 +208,45 @@ async function login(request: NextRequest): Promise<NextResponse> {
     setAuthCookies(response, tokens);
     return response;
   } catch {
-    return problem(request, 502, 'API_UNAVAILABLE', 'Bad Gateway', 'The authentication service is unavailable.');
+    return problem(request, 503, 'API_UNAVAILABLE', 'Service Unavailable', 'The admin API did not respond. Try again shortly.');
   }
 }
 
 async function refresh(request: NextRequest): Promise<NextResponse> {
   const rawToken = request.cookies.get(REFRESH_COOKIE)?.value;
   if (!rawToken) return problem(request, 401, 'UNAUTHORIZED', 'Unauthorized', 'Sign in to continue.');
-  const tokens = await rotateRefreshToken(rawToken);
-  if (!tokens) {
+  const result = await rotateRefreshToken(rawToken);
+  if (result.kind === 'unauthorized') {
     const response = problem(request, 401, 'UNAUTHORIZED', 'Unauthorized', 'Your admin session has expired. Sign in again.');
     clearAuthCookies(response);
     return response;
   }
-  const response = NextResponse.json({ data: { user: tokens.user } }, { headers: { 'cache-control': 'no-store' } });
-  setAuthCookies(response, tokens);
+  if (result.kind === 'unavailable') {
+    return problem(request, 503, 'API_UNAVAILABLE', 'Service Unavailable', 'The admin API did not respond. Your session was kept. Try again shortly.');
+  }
+  if (result.kind === 'invalid-response') {
+    return problem(request, 502, 'INVALID_AUTH_RESPONSE', 'Bad Gateway', 'The authentication service returned an invalid response. Your session was kept.');
+  }
+  if (result.kind === 'upstream-error') {
+    return forwardResponse(result.response, await result.response.arrayBuffer());
+  }
+  const response = NextResponse.json({ data: { user: result.tokens.user } }, { headers: { 'cache-control': 'no-store' } });
+  setAuthCookies(response, result.tokens);
   return response;
+}
+
+async function readiness(request: NextRequest): Promise<NextResponse> {
+  if (!apiOrigin()) return problem(request, 503, 'API_NOT_CONFIGURED', 'Service Unavailable', 'Set the server API base URL before checking Backend readiness.');
+  try {
+    const upstream = await upstreamFetch(
+      'health/ready',
+      { method: 'GET', headers: { accept: 'application/json' } },
+      configuredTimeout('ADMIN_BFF_READINESS_TIMEOUT_MS', DEFAULT_READINESS_TIMEOUT_MS, MAX_READINESS_TIMEOUT_MS),
+    );
+    return forwardResponse(upstream, await upstream.arrayBuffer());
+  } catch {
+    return problem(request, 503, 'API_UNAVAILABLE', 'Service Unavailable', 'The admin API readiness check did not complete.');
+  }
 }
 
 async function logout(request: NextRequest): Promise<NextResponse> {
@@ -243,12 +298,25 @@ async function proxy(request: NextRequest, path: string): Promise<NextResponse> 
     let upstream = await send(accessCookie);
     let rotated: TokenResult | null = null;
     if (upstream.status === 401 && refreshCookie) {
-      rotated = await rotateRefreshToken(refreshCookie);
-      if (rotated) upstream = await send(rotated.accessToken);
+      const refreshResult = await rotateRefreshToken(refreshCookie);
+      if (refreshResult.kind === 'success') {
+        rotated = refreshResult.tokens;
+        upstream = await send(rotated.accessToken);
+      } else if (refreshResult.kind === 'unauthorized') {
+        const response = problem(request, 401, 'UNAUTHORIZED', 'Unauthorized', 'Your admin session has expired. Sign in again.');
+        clearAuthCookies(response);
+        return response;
+      } else if (refreshResult.kind === 'upstream-error') {
+        return forwardResponse(refreshResult.response, await refreshResult.response.arrayBuffer());
+      } else if (refreshResult.kind === 'invalid-response') {
+        return problem(request, 502, 'INVALID_AUTH_RESPONSE', 'Bad Gateway', 'The authentication service returned an invalid response. Your session was kept.');
+      } else {
+        return problem(request, 503, 'API_UNAVAILABLE', 'Service Unavailable', 'The admin API did not respond while checking your session. Your session was kept. Try again shortly.');
+      }
     }
     return forwardResponse(upstream, await upstream.arrayBuffer(), rotated);
   } catch {
-    return problem(request, 502, 'API_UNAVAILABLE', 'Bad Gateway', 'The catalog API is unavailable. Try again shortly.');
+    return problem(request, 503, 'API_UNAVAILABLE', 'Service Unavailable', 'The admin API did not respond. No network retry was made. Check the latest state before resending a change.');
   }
 }
 
@@ -257,6 +325,9 @@ async function handle(request: NextRequest, context: RouteContext): Promise<Next
     return problem(request, 403, 'CSRF_REJECTED', 'Forbidden', 'This request did not come from the admin site.');
   }
   const { path: segments } = await context.params;
+  if (request.method === 'GET' && segments.length === 2 && segments[0] === 'health' && segments[1] === 'ready') {
+    return readiness(request);
+  }
   if (segments.length === 0 || segments[0] !== 'admin' || segments.some((part) => !/^[a-zA-Z0-9_-]+$/.test(part))) {
     return problem(request, 404, 'NOT_FOUND', 'Not Found', 'The requested admin endpoint was not found.');
   }

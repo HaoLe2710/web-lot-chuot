@@ -29,7 +29,7 @@ describe('database TLS configuration', () => {
   it('reports the exact backend CA file when the configured certificate is missing', () => {
     expect(() =>
       createDatabaseTlsSettings(databaseUrl, './certs/not-present.pem'),
-    ).toThrow('Aiven CA certificate file is missing: backend/certs/not-present.pem.');
+    ).toThrow('PostgreSQL CA certificate file is missing: backend/certs/not-present.pem.');
   });
 
   it('loads and validates a CA certificate from DATABASE_SSL_CA_PATH', () => {

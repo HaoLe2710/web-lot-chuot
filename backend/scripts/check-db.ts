@@ -49,7 +49,14 @@ async function checkDatabase(): Promise<void> {
     const version = parsedVersion ? parsedVersion[0] : 'available';
     process.stdout.write('Database check passed: SELECT 1 succeeded.\n');
     process.stdout.write('PostgreSQL version: ' + version + '.\n');
-    process.stdout.write('TLS: encrypted; Aiven CA and hostname verification succeeded.\n');
+    process.stdout.write(
+      'Backend-to-database-endpoint TLS is encrypted, and strict CA and hostname verification succeeded.\n',
+    );
+    process.stdout.write(
+      'PostgreSQL reported server-side session TLS as ' +
+        (inspection.serverSideTlsEncrypted ? 'encrypted' : 'unencrypted') +
+        '. A pooler may terminate the backend TLS session before PostgreSQL.\n',
+    );
     process.stdout.write(
       'pg-boss schema pgboss: ' +
         (inspection.pgBossSchemaExists ? 'already exists' : 'not created') +
@@ -78,7 +85,7 @@ void checkDatabase().catch((error: unknown) => {
   process.stderr.write(
     'Database check failed (' +
       safeErrorLabel(error) +
-      '). Check network access, TLS mode, and the configured Aiven CA path.\n',
+      '). Check network access, TLS mode, and the configured PostgreSQL CA path.\n',
   );
   process.exitCode = 1;
 });

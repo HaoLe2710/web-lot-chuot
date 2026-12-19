@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { createDatabaseClient, type DatabaseClient } from '../core/database/client.js';
 import * as schema from '../core/database/schema/index.js';
 import { createEntityId } from '../core/ids/entity-id.js';
 import { createVariantKey } from '../core/shared/variant-key.js';
@@ -13,9 +14,11 @@ import { CheckoutService } from '../ecommerce/checkout/checkout-service.js';
 import { InventoryService } from '../ecommerce/inventory/inventory-service.js';
 import type { InventoryStore } from '../core/repositories/inventory-store.js';
 import { OrderService } from '../ecommerce/orders/order-service.js';
+import { loadConfig } from '../src/config.js';
 
-const connectionString = process.env.COMMERCE_TEST_DATABASE_URL;
-const suite = connectionString ? describe : describe.skip;
+const useDevelopmentDatabase = process.env.POD_DB_TEST_TARGET === 'development';
+const localConnectionString = process.env.COMMERCE_TEST_DATABASE_URL;
+const suite = useDevelopmentDatabase || localConnectionString ? describe : describe.skip;
 const suffix = randomUUID().replaceAll('-', '');
 const policy: CheckoutPolicy = { codEnabled: true, flatShippingFeeVnd: '0.00', taxAmountVnd: '0.00', cancellationEnabled: true };
 
@@ -32,6 +35,7 @@ interface Fixture {
 interface CartInputLine { variantIndex: number; quantity: number }
 
 let pool: Pool | undefined;
+let database: DatabaseClient | undefined;
 let store: ReturnType<typeof createDrizzleCommerceStore> | undefined;
 let cartService: CartService | undefined;
 let inventoryService: InventoryService | undefined;
@@ -64,16 +68,16 @@ async function seedFixture(inventoryQuantities: number[], variantInventoryIndexe
       [inventoryIds[index], `COMTEST-${suffix}-${index}-${randomUUID().slice(0, 8)}`, `Commerce test blank ${index}`, 'INTEGRATION_TEST', inventoryQuantities[index], 'ACTIVE']);
   }
   await pool.query('INSERT INTO product_types (id, code, name, default_metadata, is_active) VALUES ($1, $2, $3, $4::jsonb, true)',
-    [productTypeId, `comtest_${suffix}`, 'Commerce integration type', JSON.stringify({})]);
+    [productTypeId, `comtest_${productTypeId.slice(-12)}`, 'Commerce integration type', JSON.stringify({})]);
   for (let index = 0; index < variantIds.length; index += 1) {
     const productId = productIds[index];
     const variantId = variantIds[index];
     const inventoryId = inventoryIds[variantInventoryIndexes[index] ?? -1];
     if (!productId || !variantId || !inventoryId) throw new Error('Commerce integration fixture has an invalid inventory mapping.');
     await pool.query('INSERT INTO products (id, product_type_id, name, slug, metadata, option_config, status) VALUES ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7)',
-      [productId, productTypeId, `Commerce test product ${index}`, `comtest-${suffix}-${index}`, JSON.stringify({}), JSON.stringify({ schemaVersion: 1, options: [] }), 'ACTIVE']);
+      [productId, productTypeId, `Commerce test product ${index}`, `comtest-${suffix}-${productId.slice(-8)}-${index}`, JSON.stringify({}), JSON.stringify({ schemaVersion: 1, options: [] }), 'ACTIVE']);
     await pool.query('INSERT INTO product_variants (id, product_id, sku, variant_key, price, currency, inventory_item_id, option_values, status) VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9)',
-      [variantId, productId, `COMTEST-${suffix}-${index}`, createVariantKey({ sample: `v${index}` }), '125.50', 'VND', inventoryId, JSON.stringify({}), 'ACTIVE']);
+      [variantId, productId, `COMTEST-${suffix}-${productId.slice(-8)}-${index}`, createVariantKey({ sample: `v${index}` }), '125.50', 'VND', inventoryId, JSON.stringify({}), 'ACTIVE']);
   }
   await pool.query('INSERT INTO carts (id, guest_token_hash, user_id, status) VALUES ($1, $2, NULL, $3)', [cartId, tokenHash, 'ACTIVE']);
   for (let index = 0; index < lines.length; index += 1) {
@@ -117,10 +121,42 @@ function checkoutInput(fixture: Fixture, quoteVersion: string) {
 
 suite('Cart, checkout, and orders PostgreSQL integration', () => {
   beforeAll(async () => {
-    if (!connectionString || !isLoopbackDatabase(connectionString)) {
-      throw new Error('COMMERCE_TEST_DATABASE_URL must point to a disposable PostgreSQL database on loopback.');
+    if (useDevelopmentDatabase) {
+      const config = loadConfig({ ...process.env, NODE_ENV: 'test' });
+      if (!config.databaseUrl) throw new Error('DATABASE_URL is required for development PostgreSQL integration tests.');
+      const target = new URL(config.databaseUrl);
+      if (
+        !target.hostname.endsWith('.pooler.supabase.com') ||
+        !target.username.startsWith('pod_runtime.') ||
+        target.pathname !== '/postgres' ||
+        target.searchParams.get('sslmode') !== 'verify-full'
+      ) {
+        throw new Error('Development integration tests require the confirmed Supabase Session Pooler and pod_runtime.');
+      }
+      database = createDatabaseClient({ ...config, pgPoolMax: 3 });
+      pool = database.pool;
+      const inspection = await database.inspect();
+      if (
+        !inspection.tlsEncrypted ||
+        inspection.databaseRoleIsSuperuser ||
+        inspection.databaseRoleCanCreateDatabase ||
+        inspection.databaseRoleCanCreateRole
+      ) {
+        throw new Error('Development integration tests require verified TLS and a restricted database role.');
+      }
+      const targetIdentity = await pool.query<{ role: string; database: string }>(
+        'SELECT current_user AS role, current_database() AS database',
+      );
+      if (targetIdentity.rows[0]?.role !== 'pod_runtime' || targetIdentity.rows[0]?.database !== 'postgres') {
+        throw new Error('Development integration tests require pod_runtime on the confirmed Supabase database.');
+      }
+      await database.check();
+    } else {
+      if (!localConnectionString || !isLoopbackDatabase(localConnectionString)) {
+        throw new Error('COMMERCE_TEST_DATABASE_URL must point to a disposable PostgreSQL database on loopback.');
+      }
+      pool = new Pool({ connectionString: localConnectionString, max: 8, connectionTimeoutMillis: 3000 });
     }
-    pool = new Pool({ connectionString, max: 8, connectionTimeoutMillis: 3000 });
     await pool.query('SELECT 1');
     const migration = await pool.query<{ exists: boolean }>("SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = current_schema() AND table_name = 'orders' AND column_name = 'guest_access_token_hash') AS exists");
     if (!migration.rows[0]?.exists) throw new Error('Apply migration 0003 to this disposable database before running commerce integration tests.');
@@ -145,7 +181,8 @@ suite('Cart, checkout, and orders PostgreSQL integration', () => {
     if (!pool) return;
     await pool.query('DELETE FROM audit_logs WHERE actor_user_id = $1', [userId]).catch(() => undefined);
     await pool.query('DELETE FROM users WHERE id = $1', [userId]).catch(() => undefined);
-    await pool.end();
+    if (database) await database.close();
+    else await pool.end();
   });
 
   it('rejects aggregate demand across variants sharing one blank without creating a partial order', async () => {
@@ -183,7 +220,7 @@ suite('Cart, checkout, and orders PostgreSQL integration', () => {
     );
     expect(beforeCancel.rows[0]).toMatchObject({ on_hand_qty: 100, reserved_qty: 20, cart_status: 'CHECKED_OUT', held: '1' });
     const snapshot = beforeCancel.rows[0]?.snapshot;
-    expect(snapshot).toMatchObject({ product: { name: 'Commerce test product 0' }, variant: { sku: `COMTEST-${suffix}-0`, optionLabels: [] }, publicThumbnailMediaId: null, sale: { unitPrice: '125.50', quantity: 20, lineTotal: '2510.00' } });
+    expect(snapshot).toMatchObject({ product: { name: 'Commerce test product 0' }, variant: { sku: `COMTEST-${suffix}-${fixture.productIds[0]?.slice(-8)}-0`, optionLabels: [] }, publicThumbnailMediaId: null, sale: { unitPrice: '125.50', quantity: 20, lineTotal: '2510.00' } });
 
     const order = await store?.getOrder(created.id);
     if (!order) throw new Error('Created order could not be loaded.');

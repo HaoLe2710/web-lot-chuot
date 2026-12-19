@@ -2,14 +2,17 @@ import { randomUUID } from 'node:crypto';
 import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createDatabaseClient, type DatabaseClient } from '../core/database/client.js';
 import * as schema from '../core/database/schema/index.js';
 import { createEntityId } from '../core/ids/entity-id.js';
 import { createVariantKey } from '../core/shared/variant-key.js';
 import { createDrizzleInventoryStore } from '../core/repositories/drizzle-inventory-store.js';
 import { InventoryService } from '../ecommerce/inventory/inventory-service.js';
+import { loadConfig } from '../src/config.js';
 
-const connectionString = process.env.INVENTORY_TEST_DATABASE_URL;
-const suite = connectionString ? describe : describe.skip;
+const useDevelopmentDatabase = process.env.POD_DB_TEST_TARGET === 'development';
+const localConnectionString = process.env.INVENTORY_TEST_DATABASE_URL;
+const suite = useDevelopmentDatabase || localConnectionString ? describe : describe.skip;
 const suffix = randomUUID().replaceAll('-', '');
 const ids = {
   inventory: createEntityId('inv'),
@@ -24,6 +27,7 @@ const ids = {
 };
 
 let pool: Pool | undefined;
+let database: DatabaseClient | undefined;
 let service: InventoryService | undefined;
 
 function testDatabaseIsLoopback(value: string): boolean {
@@ -37,10 +41,42 @@ function testDatabaseIsLoopback(value: string): boolean {
 
 suite('InventoryService PostgreSQL concurrency integration', () => {
   beforeAll(async () => {
-    if (!connectionString || !testDatabaseIsLoopback(connectionString)) {
-      throw new Error('INVENTORY_TEST_DATABASE_URL must point to a disposable PostgreSQL instance on loopback.');
+    if (useDevelopmentDatabase) {
+      const config = loadConfig({ ...process.env, NODE_ENV: 'test' });
+      if (!config.databaseUrl) throw new Error('DATABASE_URL is required for development PostgreSQL integration tests.');
+      const target = new URL(config.databaseUrl);
+      if (
+        !target.hostname.endsWith('.pooler.supabase.com') ||
+        !target.username.startsWith('pod_runtime.') ||
+        target.pathname !== '/postgres' ||
+        target.searchParams.get('sslmode') !== 'verify-full'
+      ) {
+        throw new Error('Development integration tests require the confirmed Supabase Session Pooler and pod_runtime.');
+      }
+      database = createDatabaseClient({ ...config, pgPoolMax: 3 });
+      pool = database.pool;
+      const inspection = await database.inspect();
+      if (
+        !inspection.tlsEncrypted ||
+        inspection.databaseRoleIsSuperuser ||
+        inspection.databaseRoleCanCreateDatabase ||
+        inspection.databaseRoleCanCreateRole
+      ) {
+        throw new Error('Development integration tests require verified TLS and a restricted database role.');
+      }
+      const targetIdentity = await pool.query<{ role: string; database: string }>(
+        'SELECT current_user AS role, current_database() AS database',
+      );
+      if (targetIdentity.rows[0]?.role !== 'pod_runtime' || targetIdentity.rows[0]?.database !== 'postgres') {
+        throw new Error('Development integration tests require pod_runtime on the confirmed Supabase database.');
+      }
+      await database.check();
+    } else {
+      if (!localConnectionString || !testDatabaseIsLoopback(localConnectionString)) {
+        throw new Error('INVENTORY_TEST_DATABASE_URL must point to a disposable PostgreSQL instance on loopback.');
+      }
+      pool = new Pool({ connectionString: localConnectionString, max: 5, connectionTimeoutMillis: 3000 });
     }
-    pool = new Pool({ connectionString, max: 5, connectionTimeoutMillis: 3000 });
     const db = drizzle(pool, { schema });
     service = new InventoryService(createDrizzleInventoryStore(db));
     await pool.query('SELECT 1');
@@ -84,7 +120,8 @@ suite('InventoryService PostgreSQL concurrency integration', () => {
     await pool.query('DELETE FROM product_types WHERE id = $1', [ids.productType]).catch(() => undefined);
     await pool.query('DELETE FROM inventory_items WHERE id = $1', [ids.inventory]).catch(() => undefined);
     await pool.query('DELETE FROM users WHERE id = $1', [ids.user]).catch(() => undefined);
-    await pool.end();
+    if (database) await database.close();
+    else await pool.end();
   });
 
   it('uses database row locks to prevent concurrent reservations from overselling', async () => {
@@ -116,7 +153,7 @@ suite('InventoryService PostgreSQL concurrency integration', () => {
     ]);
     expect(receipts[0]?.movement.id).toBe(receipts[1]?.movement.id);
     const receiptCount = await pool.query<{ total: string }>(
-      'SELECT count(*) FROM stock_movements WHERE operation_key = $1', [receiptKey],
+      'SELECT count(*) AS total FROM stock_movements WHERE operation_key = $1', [receiptKey],
     );
     expect(receiptCount.rows[0]?.total).toBe('1');
 
@@ -128,7 +165,7 @@ suite('InventoryService PostgreSQL concurrency integration', () => {
     );
     expect(finalState.rows[0]).toEqual({ on_hand_qty: 7, reserved_qty: 0, available_qty: 7 });
     const consumed = await pool.query<{ total: string }>(
-      "SELECT count(*) FROM stock_movements WHERE inventory_item_id = $1 AND movement_type = 'CONSUME'",
+      "SELECT count(*) AS total FROM stock_movements WHERE inventory_item_id = $1 AND movement_type = 'CONSUME'",
       [ids.inventory],
     );
     expect(consumed.rows[0]?.total).toBe('1');

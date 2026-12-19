@@ -1,5 +1,7 @@
 # Hostless Backend Dev CI/CD Report
 
+> Historical deployment record. Hostless is retained for rollback and is not the current Dev Backend deployment target. Current Render and Cloudflare state is in the [final readiness report](infrastructure-migration/08-final-readiness-report.md). This file documents prior Hostless behavior only.
+
 ## Workflow behavior
 
 `.github/workflows/ci.yml` now runs the existing frozen install, lint, typecheck, unit tests, deployment-policy tests, and build before deployment decisions. `deploy-backend-dev` is limited to successful `dev` push runs with backend-related changes. Pull requests, `main`, and other branches cannot deploy the Hostless app.

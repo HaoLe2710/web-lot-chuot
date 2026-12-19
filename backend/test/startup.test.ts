@@ -73,7 +73,7 @@ describe('API startup diagnostics', () => {
     expect(JSON.stringify(diagnostics)).not.toContain('test-password');
   });
 
-  it('reports an invalid Aiven CA bundle without logging its value or error message', async () => {
+  it('reports an invalid PostgreSQL CA bundle without logging its value or error message', async () => {
     const diagnostics: StartupDiagnostic[] = [];
     const environment = baseEnvironment(40000);
     environment.DATABASE_SSL_CA_BASE64 = Buffer.from('not a PEM certificate').toString('base64');

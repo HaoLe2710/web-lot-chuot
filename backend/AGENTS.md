@@ -1,9 +1,9 @@
 # AGENTS.md — Backend Architecture & Engineering Standard | v1.1 (Root-synced)
 
-> **Target path:** `backend/AGENTS.md`.  
-> **Project:** Print-on-Demand / E-commerce — website Việt Nam và các tích hợp liên quan.  
-> **Status:** Các mục đánh dấu **CONFIRMED** là quyết định đã được thống nhất; **CONDITIONAL** chỉ áp dụng khi tính năng cần; **TBD** không được tự quyết.  
-> **Scope:** Backend API, Core, business modules, database, queue/workers, auth, media, tests. Không thay thế `frontend/AGENTS.md`.  
+> **Target path:** `backend/AGENTS.md`.
+> **Project:** Print-on-Demand / E-commerce — website Việt Nam và các tích hợp liên quan.
+> **Status:** Các mục đánh dấu **CONFIRMED** là quyết định đã được thống nhất; **CONDITIONAL** chỉ áp dụng khi tính năng cần; **TBD** không được tự quyết.
+> **Scope:** Backend API, Core, business modules, database, queue/workers, auth, media, tests. Không thay thế `frontend/AGENTS.md`.
 > **Read order:** Đọc root `AGENTS.md` v2.0 → file này → code/config thực tế trước khi thay đổi. Root đã đồng bộ các quyết định Backend; nếu tài liệu FE/prototype cũ còn ghi “Backend TBD” thì đó là metadata đã lỗi thời.
 
 ## 1. Purpose & non-negotiable principles
@@ -28,7 +28,9 @@ Hệ thống phục vụ **sản phẩm in sẵn và in theo thiết kế khách
 | API | **REST + OpenAPI** | Tạo contract từ route schemas, dùng cho FE codegen |
 | ORM & migrations | **Drizzle ORM + Drizzle Kit** | Migration được version hóa |
 | PostgreSQL driver | **node-postgres (`pg`)** | Core quản lý connection pools và transactions |
-| Database (Development) | **Aiven PostgreSQL** | Dev hiện tại; không triển khai lại hạ tầng khi chưa cần |
+| Database (Development) | **Supabase Free PostgreSQL 17.12** | Fresh target initialized from migrations `0000`–`0003`, Admin/RBAC seeded and restricted `pod_runtime` verified. The prior Aiven instance was not changed or accessed. Supabase is a PostgreSQL host only. |
+| Backend hosting (Development) | **Render Free Web Service** | Docker deployment `dep-dcioe7qfngtc73eb8m40` is live in Singapore at `https://web-lot-chuot-api-dev.onrender.com`, source SHA `2a5c54bd5a928f7e0fa5969a4e34b0e454cc4ad0`. Run #46 and current read-only health/readiness checks passed. Auto-deploy is Off. |
+| CI/CD (Development) | **GitHub Actions** | Run #46 verified Render and Admin deployment; run #49 verified Customer deployment and smoke. Quality gates, path selection, exact-SHA/stale-branch checks, per-target concurrency and provider-specific watermark namespaces are active. Feature-branch runs skip watermark persistence. |
 | Database (future Production) | **PostgreSQL self-hosted trên VPS** | Chỉ là định hướng vận hành, không yêu cầu triển khai ngay |
 | Architecture | **Core-Centric Modular Monolith** | Không Microservices ở hiện tại |
 | Async jobs | **pg-boss** | Durable queue, bounded retry, backoff, idempotency, xử lý job lỗi |
@@ -41,7 +43,7 @@ Hệ thống phục vụ **sản phẩm in sẵn và in theo thiết kế khách
 | Logging / tests | **Pino; Vitest; Fastify `inject()`; PostgreSQL integration tests** | Theo gate ở mục 12 |
 | DI | **Explicit constructor/factory injection** | Một Composition Root, chưa cần DI container |
 
-**Không tự chốt:** payment gateway, shipping provider, inventory state machine, queue retry cụ thể cho từng job, caching provider, font/UI, thông số in/bleed/DPI thật, Shopify data ownership/synchronization, NAS deployment, CI hosting và monitoring provider.
+**Không tự chốt:** payment gateway, shipping provider, inventory state machine, queue retry cụ thể cho từng job, caching provider, font/UI, thông số in/bleed/DPI thật, Shopify data ownership/synchronization, NAS deployment, backup/monitoring operation và Production hosting. Separate Admin and Customer Dev Workers are deployed through the approved GitHub Actions workflow. Customer commerce integration remains incomplete. See the readiness report for exact deployments, verification evidence and limitations.
 
 ## 3. Existing repository modules & ownership
 
@@ -187,7 +189,10 @@ Tên file/namespace căn cứ convention thực tế. Không sinh hàng chục l
 - **Order correctness:** tạo order, snapshot giá, hold inventory và enqueue tác vụ nội bộ cần cùng transaction **khi adapter/flow hỗ trợ**; nếu không, triển khai outbox/recovery phù hợp. Không claim atomicity với email, payment gateway hay Cloudinary.
 - Hoạt động độc lập có thể chạy song song (email, analytics, artwork preflight) sau event thích hợp; **production readiness** phải kiểm tra đủ điều kiện (ví dụ thanh toán/ảnh/vật tư) trước khi chuyển trạng thái.
 - Không để worker trực tiếp sửa bảng qua Drizzle ngoài Core repos/transaction contracts; không tạo duplicate payment, stock movement hoặc print job khi retry.
-- Cấu hình queue connection/polling theo Aiven; pooled connection có giới hạn với session features như `LISTEN/NOTIFY`; chỉ dùng direct connection khi cần và kiểm chứng thực tế.
+- Supabase Free PostgreSQL 17.12 is the current Dev database, initialized from checked-in Drizzle migrations with no Aiven data copied. Keep the existing Aiven instance intact and out of scope.
+- Render uses the Supabase Shared Session Pooler on port 5432 with restricted `pod_runtime`, `sslmode=verify-full` and `PG_POOL_MAX=3`. Preserve strict TLS and hostname verification.
+- Dev database logins are Supabase `postgres` for setup, migrations, bootstrap, permission seed and role provisioning, plus restricted `pod_runtime` for Fastify. Never place the `postgres` connection in Render runtime. Do not add `pod_migrator` or `pod_queue` for this phase. No queue worker is needed while business handler registrations are empty.
+- Disable the Supabase Data API if the application does not use it. Do not add Supabase Auth, SDK, Storage or frontend database access.
 
 ## 10. Media, custom artwork & print boundaries — CONFIRMED BASELINE
 
@@ -217,11 +222,21 @@ Tên file/namespace căn cứ convention thực tế. Không sinh hàng chục l
 - **Critical end-to-end scenarios** theo phạm vi: guest checkout, social login, upload private artwork, create order, job retry không trùng, admin permission.
 - Quality gate khi thay đổi: `pnpm` install frozen lockfile (CI) → lint → typecheck → unit → integration/E2E liên quan → build/OpenAPI contract check. Không nói PASS nếu chưa chạy; nêu rõ cái chưa kiểm tra.
 
-## 13. Environment & portability
+## 13. Environment, provider transition & portability
 
-- Dùng env/config được validate; `DATABASE_URL` cho app, `DATABASE_DIRECT_URL` cho migration/direct needs, `QUEUE_DATABASE_URL` nếu worker cần cấu hình riêng. Không commit credentials/tokens.
-- Aiven hiện tại chỉ là Dev database. PostgreSQL self-hosted trên VPS là **kế hoạch tương lai**, không yêu cầu setup backup/PITR/monitoring production trong task Dev hiện tại.
-- Khi chuyển sau này: giữ migrations tương thích, kiểm tra major version + extensions, cấu hình SSL/pooling/direct connections; không đổi API/business modules. Nếu có dữ liệu thật cần chuyển thì lập phương án dump/restore + cutover, queue drain/replay an toàn.
+- Supabase Free PostgreSQL 17.12 is the current Dev database, initialized from migrations `0000`–`0003`. Aiven remains unchanged. Do not copy Aiven data, reset Aiven, or treat its DNS connectivity as a dependency. Future Production PostgreSQL self-hosted on a VPS remains a separate direction.
+- The exact PostgreSQL version, migration ledger, tables, indexes, foreign keys and constraints were verified on the fresh target. Do not edit historical migrations to fit a target and never use `drizzle-kit push`.
+- Dev uses exactly two database login roles. Supabase `postgres` is an operator account for project setup, migrations, Admin bootstrap, permission seed and runtime-role provisioning. Restricted `pod_runtime` is used by the Fastify API. Do not store `postgres` credentials in Render runtime. Do not create `pod_migrator` or `pod_queue` in this phase.
+- Grant `pod_runtime` `LOGIN`, database `CONNECT`, application-schema `USAGE`, required application-table CRUD, and sequence privileges only if generated objects require them. Add appropriate default privileges for future application tables created by `postgres`. Do not grant `SUPERUSER`, `CREATEDB`, `CREATEROLE`, unnecessary schema creation, or access to unrelated Supabase-managed schemas.
+- The existing runtime role guard disables Admin writes if the connected role is superuser or has `CREATEDB`/`CREATEROLE`, and also disables writes when role inspection fails. Keep this guard unchanged and verify it with `pod_runtime`.
+- Supabase is PostgreSQL hosting only. Disable Data API and automatic exposure of application tables when unused. Do not add Supabase Auth, SDK, Storage, Realtime, or frontend database access.
+- Existing source reads `DATABASE_URL`, `QUEUE_DATABASE_URL`, `PG_POOL_MAX`, `DATABASE_SSL_CA_PATH` and `DATABASE_SSL_CA_BASE64`. `drizzle.config.ts` reuses `DATABASE_URL`. `DATABASE_DIRECT_URL` appears in older guidance but is not read by source. No separate `DATABASE_MIGRATION_URL` is implemented. During operator-run migrations or seed, temporarily provide the `postgres` URL to the command process. After setup, Render receives only the `pod_runtime` URL. Do not add a second credential setting without a demonstrated need.
+- Use the exact Supabase project CA, strict certificate and hostname verification, and TLS. Never use `rejectUnauthorized=false`. `DATABASE_SSL_CA_BASE64` supports an ephemeral Render container. Retain the existing Aiven CA file only for rollback/legacy setup until separately retired.
+- Keep Drizzle ORM, Drizzle Kit, `node-postgres`, `pg.Pool`, repositories, and transaction boundaries. Supabase Shared Session Pooler on port 5432 is the initial Render runtime choice when IPv6 reachability is unverified. `PG_POOL_MAX=3` is the starting Dev value. The source default remains 4 and accepts 1–10.
+- Supabase Free has a 500 MB database-size quota, shared compute, no automatic backups and may pause after low activity. Render Dashboard showed 512 MB memory and 0.15 CPU for the Free service. Warm API medians were about 98–116 ms. Two isolated wake observations were 24.4 seconds with log confirmation and 28.8 seconds after a long gap without matching log inspection. Render Free does not expose application memory/CPU graphs. These are Dev limits and not a service-level commitment.
+- Backend runs on Render Free Docker Web Service in Singapore at source SHA `2a5c54bd5a928f7e0fa5969a4e34b0e454cc4ad0`, deployment `dep-dcioe7qfngtc73eb8m40`; run #46 verified liveness and readiness. Keep auto-deploy Off and checkout/cancellation fail-closed. Do not deploy a pg-boss worker while no business handlers exist.
+- Cloudinary remains the media provider. GitHub Actions is the single deployment controller for Render API and separate Cloudflare Admin/Customer Workers. Run #46 passed Render and Admin deployment verification but failed overall at the earlier Customer checkout assertion. Run #49 passed Customer deployment and smoke. Worker watermarks are not persisted by feature-branch runs. Admin deployment/version are `378a9527-ae01-42fc-9a38-feffaf72c354` / `6cd04059-7ddd-4bbc-83bc-ad6d8b8d0a86` at source SHA `2a5c54bd5a928f7e0fa5969a4e34b0e454cc4ad0`. Customer deployment/version are `2b0e3850-3382-47a6-be42-78fa6bc40ede` / `3d45f052-c34e-4e1e-bc90-87cc36983ee0` at source SHA `dbf2d5f93a44a339d0c5e0ef15bdfaef4b4d6032`. Current Customer HTTP smoke and CORS checks passed, while current-version Admin browser acceptance and Customer commerce functionality remain incomplete. Long cold-start optimization is backlog, not a Dev readiness blocker.
+- Do not add keep-alive logic to Backend business code or a Render Cron Job to prevent sleep. A Cloudflare scheduled Worker that calls only the public liveness endpoint is an optional later proposal. It requires measured cold-start evidence, a policy/quota/cost review and explicit owner approval. It must not create records or trigger business mutations.
 - Cloudinary → NAS cũng là kế hoạch tương lai: giữ `mediaId`/metadata và storage adapter để có thể migration; không tự chọn NAS protocol hay thiết kế mạng khi chưa cần.
 - Mọi dịch vụ ngoài phải qua Core adapter, nhưng việc gắn third-party provider vào một module **không cấp phép** module đó import SDK trực tiếp.
 
@@ -229,7 +244,7 @@ Tên file/namespace căn cứ convention thực tế. Không sinh hàng chục l
 
 1. Đọc root `AGENTS.md`, file này và kiểm tra source/config/lockfile/module hiện có. Không giả định cây thư mục tham khảo đã được triển khai.
 2. Xác nhận scope của nhiệm vụ, module sở hữu dữ liệu/use case, contract Core cần dùng và rủi ro (Order, Payment, Inventory, Auth, Media).
-3. Phân biệt **CONFIRMED / CONDITIONAL / TBD**. Không tự chọn payment, shipping, Shopify sync, caching provider, NAS, print geometry hay production deployment.
+3. Phân biệt **CONFIRMED / CONDITIONAL / TBD**. Không tự chọn payment, shipping, Shopify sync, caching provider, NAS, print geometry, Customer adapter hay Production deployment.
 4. Giữ thay đổi nhỏ, tái dùng Core/public ports, không bypass authorization/domain rules qua generic CRUD. Khi cần thêm dependency, kiểm tra hiện trạng và giải thích lý do.
 5. Với API change, cập nhật TypeBox schemas, OpenAPI, tests và FE contract nếu cần. Với schema change, tạo migration và tests. Với async change, kiểm tra idempotency/retry/failure/recovery.
 6. Handoff ngắn: **đã thay đổi gì / kiểm thử thực tế gì / điều gì chưa chốt hoặc còn rủi ro**. Không tự tạo thêm một chồng tài liệu/phase nếu không được yêu cầu.

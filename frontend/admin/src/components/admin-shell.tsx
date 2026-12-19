@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { BarChart3, Boxes, ClipboardList, LogOut, Menu, Package, Shapes, Tags, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { api } from '@/lib/api';
+import { waitForAdminApiReadiness } from '@/lib/backend-readiness';
 
 const navigationGroups: Array<{ title: string; items: Array<{ href: string; label: string; icon: LucideIcon }> }> = [
   { title: 'Tổng quan', items: [{ href: '/', label: 'Bảng điều khiển', icon: BarChart3 }] },
@@ -26,23 +27,43 @@ export function AdminShell({ children }: Readonly<{ children: React.ReactNode }>
   const router = useRouter();
   const [userName, setUserName] = useState('');
   const [state, setState] = useState<'checking' | 'ready' | 'error'>('checking');
+  const [statusMessage, setStatusMessage] = useState('Đang kiểm tra khả năng sẵn sàng của API…');
   const [error, setError] = useState('');
   const [mobileOpen, setMobileOpen] = useState(false);
 
   async function checkSession() {
     setState('checking');
-    const result = await api.GET('/api/v1/admin/auth/me');
-    if (result.response.status === 401) {
-      router.replace('/login');
-      return;
-    }
-    if (result.error || !result.data) {
-      setError('Không thể xác minh phiên quản trị.');
+    setError('');
+    setStatusMessage('Đang kiểm tra khả năng sẵn sàng của API…');
+    const isBackendReady = await waitForAdminApiReadiness({
+      onRetry: (nextAttempt, maxAttempts) => {
+        setStatusMessage(`API chưa sẵn sàng. Đang thử lại (${nextAttempt}/${maxAttempts})…`);
+      },
+    });
+    if (!isBackendReady) {
+      setError('API quản trị chưa phản hồi. Phiên đăng nhập chưa bị xóa. Thử kết nối lại sau ít phút.');
       setState('error');
       return;
     }
-    setUserName(result.data.data.user.displayName ?? result.data.data.user.email);
-    setState('ready');
+    setStatusMessage('API đã sẵn sàng. Đang xác minh phiên quản trị…');
+
+    try {
+      const result = await api.GET('/api/v1/admin/auth/me');
+      if (result.response.status === 401) {
+        router.replace('/login');
+        return;
+      }
+      if (result.error || !result.data) {
+        setError('Không thể xác minh phiên quản trị vì API không phản hồi. Phiên đăng nhập chưa bị xóa.');
+        setState('error');
+        return;
+      }
+      setUserName(result.data.data.user.displayName ?? result.data.data.user.email);
+      setState('ready');
+    } catch {
+      setError('Không thể xác minh phiên quản trị vì API không phản hồi. Phiên đăng nhập chưa bị xóa.');
+      setState('error');
+    }
   }
 
   useEffect(() => { void checkSession(); }, []);
@@ -59,8 +80,8 @@ export function AdminShell({ children }: Readonly<{ children: React.ReactNode }>
     router.refresh();
   }
 
-  if (state === 'checking') return <main className="grid min-h-screen place-items-center bg-page p-6"><p role="status" className="text-sm text-muted">Đang xác minh quyền quản trị…</p></main>;
-  if (state === 'error') return <main className="grid min-h-screen place-items-center bg-page p-6"><section className="w-full max-w-md border border-line bg-white p-6"><h1 className="text-xl font-semibold">Không thể tải khu vực quản trị</h1><p role="alert" className="mt-2 text-sm text-muted">{error}</p><button className="mt-5 min-h-11 bg-vivid-cobalt px-4 text-sm font-semibold text-white" onClick={() => void checkSession()}>Thử lại</button><Link className="ml-4 text-sm font-semibold text-vivid-cobalt" href="/login">Đăng nhập</Link></section></main>;
+  if (state === 'checking') return <main className="grid min-h-screen place-items-center bg-page p-6"><p role="status" aria-live="polite" className="text-sm text-muted">{statusMessage}</p></main>;
+  if (state === 'error') return <main className="grid min-h-screen place-items-center bg-page p-6"><section className="w-full max-w-md border border-line bg-white p-6"><h1 className="text-xl font-semibold">Không thể kết nối khu vực quản trị</h1><p role="alert" className="mt-2 text-sm text-muted">{error}</p><button className="mt-5 min-h-11 bg-vivid-cobalt px-4 text-sm font-semibold text-white" onClick={() => void checkSession()}>Thử kết nối lại</button></section></main>;
 
   const current = navigation.find((item) => itemIsActive(pathname, item.href));
   const navContent = <nav aria-label="Điều hướng quản trị" className="space-y-6">
