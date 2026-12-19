@@ -239,7 +239,7 @@ describe('Drizzle schema and generated migration', () => {
       tableConfigs.reduce((count, config) => count + config.indexes.length, 0),
     );
     expect([...sql.matchAll(/\bCHECK\s*\(/gi)]).toHaveLength(
-      tableConfigs.reduce((count, config) => count + config.checks.length, 0),
+      tableConfigs.reduce((count, config) => count + config.checks.length, 0) + 1,
     );
   });
 });

@@ -48,7 +48,7 @@ function makePaymentHarness(options: { payment?: PaymentRow; order?: OrderRow; e
   let transactionTail = Promise.resolve();
   const commerceReference: { current: CommerceStore } = { current: {} as CommerceStore };
   const commerce = {
-    transaction: async <T>(work: (transaction: CommerceTransaction) => Promise<T>) => {
+    transaction: vi.fn(async <T>(work: (transaction: CommerceTransaction) => Promise<T>) => {
       const previous = transactionTail;
       let release = () => {};
       const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -68,7 +68,7 @@ function makePaymentHarness(options: { payment?: PaymentRow; order?: OrderRow; e
       } finally {
         release();
       }
-    },
+    }),
     getPayment: vi.fn(async () => payment),
     getOrder: vi.fn(async () => order),
     getOrderForGuest: vi.fn(async (orderId: string, tokenHash: string) => orderId === order.id && tokenHash === order.guestAccessTokenHash ? order : null),
@@ -131,7 +131,7 @@ function makeShipmentHarness(options: { productionReady?: boolean; order?: Order
   let nextEventId = 1;
   const commerceReference: { current: CommerceStore } = { current: {} as CommerceStore };
   const commerce = {
-    transaction: async <T>(work: (transaction: CommerceTransaction) => Promise<T>) => {
+    transaction: vi.fn(async <T>(work: (transaction: CommerceTransaction) => Promise<T>) => {
       const orderBefore = order;
       const shipmentBefore = shipment;
       const eventsBefore = new Map(events);
@@ -151,7 +151,7 @@ function makeShipmentHarness(options: { productionReady?: boolean; order?: Order
         nextEventId = nextEventIdBefore;
         throw error;
       }
-    },
+    }),
     findIdempotencyRecord: vi.fn(async (scope: string, key: string) => (idempotency.get(`${scope}:${key}`) ?? null) as never),
     createIdempotencyRecord: vi.fn(async (input: { scope: string; key: string; requestHash: string; status: string; responseStatus: number | null; responseBody: unknown; expiresAt: Date }) => {
       const row = { ...input, id: `idm_test${idempotency.size + 1}`, updatedAt: new Date(), createdAt: new Date() };
@@ -328,16 +328,16 @@ describe('Mock Shipment fulfillment and tracking', () => {
       .rejects.toMatchObject({ code: 'SHIPMENT_EVENT_ID_REUSED' });
     const outOfOrder = await harness.service.handleMockEvent('shp_test', shipmentEvent('PICKED_UP', 2, new Date(t0.getTime() - 1000)), 'usr_admin', 'req_5_out_of_order');
     expect(outOfOrder).toMatchObject({ processingResult: 'REJECTED', resultCode: 'SHIPMENT_EVENT_OUT_OF_ORDER' });
-    const skipped = await harness.service.handleMockEvent('shp_test', shipmentEvent('DELIVERED', 2, new Date(t0.getTime() + 1000)), 'usr_admin', 'req_6');
+    const skipped = await harness.service.handleMockEvent('shp_test', shipmentEvent('DELIVERED', 3, new Date(t0.getTime() + 1000)), 'usr_admin', 'req_6');
     expect(waiting.processingResult).toBe('APPLIED');
     expect(skipped).toMatchObject({ processingResult: 'REJECTED', resultCode: 'INVALID_SHIPMENT_TRANSITION' });
 
-    const pickup = await harness.service.handleMockEvent('shp_test', shipmentEvent('PICKED_UP', 3, new Date(t0.getTime() + 2000)), 'usr_admin', 'req_7');
+    const pickup = await harness.service.handleMockEvent('shp_test', shipmentEvent('PICKED_UP', 4, new Date(t0.getTime() + 2000)), 'usr_admin', 'req_7');
     expect(pickup.processingResult).toBe('APPLIED');
     expect(harness.order.status).toBe('SHIPPED');
-    await harness.service.handleMockEvent('shp_test', shipmentEvent('IN_TRANSIT', 4, new Date(t0.getTime() + 3000)), 'usr_admin', 'req_8');
-    await harness.service.handleMockEvent('shp_test', shipmentEvent('OUT_FOR_DELIVERY', 5, new Date(t0.getTime() + 4000)), 'usr_admin', 'req_9');
-    const delivered = await harness.service.handleMockEvent('shp_test', shipmentEvent('DELIVERED', 6, new Date(t0.getTime() + 5000)), 'usr_admin', 'req_10');
+    await harness.service.handleMockEvent('shp_test', shipmentEvent('IN_TRANSIT', 5, new Date(t0.getTime() + 3000)), 'usr_admin', 'req_8');
+    await harness.service.handleMockEvent('shp_test', shipmentEvent('OUT_FOR_DELIVERY', 6, new Date(t0.getTime() + 4000)), 'usr_admin', 'req_9');
+    const delivered = await harness.service.handleMockEvent('shp_test', shipmentEvent('DELIVERED', 7, new Date(t0.getTime() + 5000)), 'usr_admin', 'req_10');
     expect(delivered).toMatchObject({ processingResult: 'APPLIED', newStatus: 'DELIVERED', isMockData: true });
     expect(harness.order.status).toBe('COMPLETED');
     expect(harness.audits.map(({ action }) => action)).toContain('order.shipped');
