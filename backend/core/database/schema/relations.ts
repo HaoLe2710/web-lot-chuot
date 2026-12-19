@@ -239,7 +239,7 @@ export const orderItemsRelations = relations(orderItems, ({ one }) => ({
   productionJob: one(productionJobs),
 }));
 
-export const paymentsRelations = relations(payments, ({ one }) => ({
+export const paymentsRelations = relations(payments, ({ many, one }) => ({
   order: one(orders, { fields: [payments.orderId], references: [orders.id] }),
   events: many(paymentEvents),
   confirmedBy: one(users, {
