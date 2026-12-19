@@ -4,6 +4,14 @@
 
 This is a future test plan. No cloud mutation test was run. Runtime acceptance is `PENDING_CLOUD_VERIFICATION`.
 
+### Phase 4B read-only preflight — 2026-12-19
+
+- Supabase Dev project `onthsnzokuzripifahpx` was verified through the existing `pod_runtime` connection. PostgreSQL reports version 17.12 and strict client TLS/hostname verification passed.
+- Public-schema inspection found no effects from migration `0004`. The Phase 4 tables and added payment columns are absent, and the existing payment method constraint does not include `MOCK_PAYMENT`. The restricted role cannot read the Drizzle ledger (`SQLSTATE 42501`), so the exact ledger entry still requires an operator check.
+- The active `ADMIN` role has 17 permissions. `payment:mock` and `shipment:mock` are absent. No migration, grant, permission seed, checkout mutation, payment event, or shipment request was executed.
+- Render health and readiness returned HTTP 200. Checkout options returned `checkoutAvailable=false` with no payment methods. Environment variable values were not inspected or changed.
+- The Supabase `postgres` operator connection is unavailable in this environment. Use the controlled operator procedure in [the infrastructure runbook](../deployment/infrastructure-migration/06-execution-and-cutover-runbook.md). Keep both mock providers disabled until migration, grants, and the Admin permission seed are verified.
+
 Before enabling flags, an authorized operator must apply migration `0004` to the intended Dev Supabase database, verify `pod_runtime` access to the new schema, and seed the new Admin permissions. These actions were not performed here. Keep both mock flags false until those checks complete. Set the explicit Render environment variable `DEPLOYMENT_ENVIRONMENT=dev` before either mock flag can be enabled. Mock Payment also requires explicitly approved shipping and tax amounts.
 
 The existing repository does not yet create approved completed production jobs or consume reservations through a production workflow. Shipment creation should return `PRODUCTION_WORKFLOW_UNAVAILABLE` or `PRODUCTION_NOT_COMPLETE` until valid records are produced by an approved workflow. Do not create them manually as a test shortcut.
