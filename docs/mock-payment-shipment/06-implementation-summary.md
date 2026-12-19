@@ -12,11 +12,12 @@ Mock flags default to false. Enabling either flag requires an explicit `DEPLOYME
 - `pnpm exec eslint frontend/global/src/api/schema.d.ts` passed.
 - `pnpm api:types` passed and generated `backend/openapi.json` plus `frontend/global/src/api/schema.d.ts` from the TypeBox routes.
 - `git diff --check` passed. Line-ending conversion warnings were reported for generated/edited files.
-- Local application, build, unit tests, integration tests, browser tests, typecheck, Docker, and cloud mutation tests were not run under the task's execution constraints. Test cases were added for GitHub Actions.
-- GitHub Actions verification and deployment evidence will be recorded after the authorized push. Until then, they remain unclaimed.
+- Local application, build, unit tests, integration tests, browser tests, typecheck, Docker, database, and cloud mutation tests were not run under the task's execution constraints. Test cases were added for GitHub Actions.
+- [GitHub Actions run #56](https://github.com/HaoLe2710/web-lot-chuot/actions/runs/50453811897) passed for source SHA `2e1f974306b9c83d95cfa986995c930010ba4107`. CI lint, typechecks, unit tests, deployment-policy checks, builds, and Cloudflare Worker dry-runs passed. Render readiness, Customer/Render smoke, and both Worker deployment verifications passed.
+- Render deployment `dep-dcj25t8n74is73adfm7g` serves the same SHA. Admin Worker deployment/version `1e07d419-f33e-4fa7-b8df-f10703625f86` / `9bc90dee-fd77-4a2f-883e-8a09d4d5bdc7` and Customer Worker deployment/version `f4f00504-5d78-45f6-8507-b3ff3279e000` / `82686e74-ea93-4274-9ee0-c1688c7a23b3` were verified at that SHA. The shared generated contract path caused both Worker deployment jobs to run. CI reported no updated asset files to upload, and no Admin or Customer UI source was changed.
 - The migration was generated and reviewed but has not been applied to Supabase.
-- Permission definitions were added to source but no cloud permission seed was run.
-- Runtime acceptance remains `PENDING_CLOUD_VERIFICATION`.
+- Permission definitions were added to source but no cloud permission seed was run. Grants for `pod_runtime` on the new tables are unverified. Cloud mock flag values were not checked.
+- CI smoke is HTTP-level deployment evidence. No Mock Payment or Shipment business endpoint was exercised. Runtime acceptance remains `PENDING_CLOUD_VERIFICATION`.
 
 ## Remaining decisions and limitations
 
